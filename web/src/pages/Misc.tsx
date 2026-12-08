@@ -25,7 +25,7 @@ export function ReportChooser() {
 export function NotFound() {
   return (
     <div className="container page narrow">
-      <EmptyState icon={<Compass size={48} aria-hidden="true" />} title="This page wandered off" action={<Link to="/" className="btn btn-primary">Back to TRACE</Link>}>
+      <EmptyState icon={<Compass size={48} aria-hidden="true" />} title="This page wandered off" headingLevel={1} action={<Link to="/" className="btn btn-primary">Back to TRACE</Link>}>
         The link may be old, or the report was closed.
       </EmptyState>
     </div>

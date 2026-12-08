@@ -9,7 +9,7 @@ export function HeroVisual() {
   const ref = useRef<SVGSVGElement>(null);
   useGsap(ref, (gsap, svg) => {
     const path = svg.querySelector<SVGPathElement>('[data-thread]');
-    if (!path) return;
+    if (!path || typeof path.getTotalLength !== 'function') return;
     const len = path.getTotalLength();
     const tl = gsap.timeline({ delay: 0.2 });
     tl.from('[data-obj]', { opacity: 0, scale: 0.9, transformOrigin: 'center', duration: 0.5, stagger: 0.06, ease: 'power3.out' })

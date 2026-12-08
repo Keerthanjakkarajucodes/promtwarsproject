@@ -16,6 +16,6 @@ jobs:
       - run: npm ci --prefix server
       - run: npm ci --prefix web
       - run: npm run typecheck
-      - run: npm test
+      - run: npm run test:coverage
       - run: npm --prefix web run lint
       - run: npm run build

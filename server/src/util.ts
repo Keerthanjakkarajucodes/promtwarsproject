@@ -5,7 +5,12 @@ export const now = () => new Date().toISOString();
 export const caseCode = () => `TRC-${String(crypto.randomInt(1000, 9999))}`;
 
 export class HttpError extends Error {
-  constructor(public status: number, message: string, public code = 'error') {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, message: string, code = 'error') {
     super(message);
+    this.status = status;
+    this.code = code;
   }
 }

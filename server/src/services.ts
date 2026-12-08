@@ -40,7 +40,11 @@ export function newRecoveryCode(): string {
 export const normaliseCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 export class TraceService {
-  constructor(private store: Store) {}
+  private readonly store: Store;
+
+  constructor(store: Store) {
+    this.store = store;
+  }
 
   // ---------- helpers ----------
   private async log(reportIds: string[], agent: AgentName, message: string, status: AgentEvent['status'] = 'done') {

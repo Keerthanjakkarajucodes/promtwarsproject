@@ -46,9 +46,9 @@ export function Desk() {
       <form className="card card-pad form-grid" onSubmit={verify}>
         <div className="field">
           <label htmlFor="desk-code">Code shown by the owner</label>
-          <input id="desk-code" className="input mono" autoComplete="off" autoCapitalize="characters" placeholder="XXXXX-XXXXX" maxLength={20} value={code} onChange={(e) => setCode(e.target.value)} aria-describedby="desk-msg" />
+          <input id="desk-code" className="input mono" autoComplete="off" autoCapitalize="characters" placeholder="XXXXX-XXXXX" maxLength={20} value={code} onChange={(e) => setCode(e.target.value)} aria-describedby="desk-msg" aria-invalid={msg?.ok === false} />
         </div>
-        <div id="desk-msg" aria-live="polite">{msg && <div className={`banner ${msg.ok ? 'banner-info' : 'banner-danger'}`}>{msg.ok ? <Check size={18} aria-hidden="true" /> : <ShieldCheck size={18} aria-hidden="true" />}<div>{msg.text}</div></div>}</div>
+        <div id="desk-msg" aria-live="polite">{msg && <div role={msg.ok ? 'status' : 'alert'} className={`banner ${msg.ok ? 'banner-info' : 'banner-danger'}`}>{msg.ok ? <Check size={18} aria-hidden="true" /> : <ShieldCheck size={18} aria-hidden="true" />}<div>{msg.text}</div></div>}</div>
         <button className="btn btn-primary" disabled={busy || code.trim().length < 4}>{busy ? 'Checking…' : 'Verify code'}</button>
       </form>
       <h2 className="h3" style={{ margin: '32px 0 12px' }}>Handovers at your desks</h2>

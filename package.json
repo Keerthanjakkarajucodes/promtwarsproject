@@ -9,6 +9,7 @@
     "test": "npm --prefix server test && npm --prefix web test",
     "typecheck": "npm --prefix server run typecheck && npm --prefix web run typecheck",
     "build": "npm --prefix server run build && npm --prefix web run build",
-    "check": "npm run typecheck && npm test"
+    "check": "npm run typecheck && npm test",
+    "test:coverage": "npm --prefix server run test:coverage && npm --prefix web run test:coverage"
   }
 }

@@ -16,11 +16,12 @@ export function ReportImage({ report, alt = true }: { report: Report; alt?: bool
   return <ItemArt category={report.category} type={report.type} label={alt ? `${label} (no photo)` : undefined} />;
 }
 
-export function EmptyState({ icon, title, children, action }: { icon: ReactNode; title: string; children?: ReactNode; action?: ReactNode }) {
+export function EmptyState({ icon, title, children, action, headingLevel = 2 }: { icon: ReactNode; title: string; children?: ReactNode; action?: ReactNode; headingLevel?: 1 | 2 }) {
+  const Heading = headingLevel === 1 ? 'h1' : 'h2';
   return (
     <div className="empty card">
       {icon}
-      <h2 className="h3">{title}</h2>
+      <Heading className="h3">{title}</Heading>
       {children && <p>{children}</p>}
       {action}
     </div>

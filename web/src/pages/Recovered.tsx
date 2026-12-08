@@ -20,7 +20,7 @@ function SuccessMark() {
   const scope = useRef<Element | null>(null);
   useGsap(scope, (gsap, el) => {
     const path = el.querySelector<SVGPathElement>('[data-trail]');
-    if (!path) return;
+    if (!path || typeof path.getTotalLength !== 'function') return;
     const len = path.getTotalLength();
     gsap.timeline()
       .fromTo(path, { strokeDasharray: len, strokeDashoffset: len }, { strokeDashoffset: 0, duration: 0.5, ease: 'power2.inOut' })
