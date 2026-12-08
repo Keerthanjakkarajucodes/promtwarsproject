@@ -282,10 +282,10 @@ function ReportFormInner({ type }: { type: ReportType }) {
                 </div>
 
                 <Field id={`${uid}-title`} label="Short name" helper="e.g. “Navy Wildcraft backpack”" error={errors.title}>
-                  <input id={`${uid}-title`} className="input" maxLength={60} value={draft.title} onChange={(e) => up('title', e.target.value)} aria-invalid={Boolean(errors.title)} aria-describedby={errors.title ? `${uid}-title-err` : `${uid}-title-help`} />
+                  <input id={`${uid}-title`} aria-required="true" className="input" maxLength={60} value={draft.title} onChange={(e) => up('title', e.target.value)} aria-invalid={Boolean(errors.title)} aria-describedby={errors.title ? `${uid}-title-err` : `${uid}-title-help`} />
                 </Field>
                 <Field id={`${uid}-description`} label="Description" helper={`Colour, brand, size, stickers, what was with it. Don’t include phone numbers or ID numbers. ${draft.description.length}/500`} error={errors.description}>
-                  <textarea id={`${uid}-description`} className="textarea" maxLength={500} value={draft.description} onChange={(e) => up('description', e.target.value)} aria-invalid={Boolean(errors.description)} aria-describedby={errors.description ? `${uid}-description-err` : `${uid}-description-help`} />
+                  <textarea id={`${uid}-description`} aria-required="true" className="textarea" maxLength={500} value={draft.description} onChange={(e) => up('description', e.target.value)} aria-invalid={Boolean(errors.description)} aria-describedby={errors.description ? `${uid}-description-err` : `${uid}-description-help`} />
                 </Field>
               </>
             )}
@@ -303,13 +303,13 @@ function ReportFormInner({ type }: { type: ReportType }) {
                 <button type="button" className="switch" role="switch" aria-checked={draft.unsure} onClick={() => up('unsure', !draft.unsure)}><span className="track" aria-hidden="true" />I’m not sure of the time; use the whole day</button>
 
                 <Field id={`${uid}-placeId`} label="Place or event" helper="Where did this happen? TRACE doesn’t guess your location." error={errors.placeId}>
-                  <select id={`${uid}-placeId`} className="select" value={draft.placeId} onChange={(e) => { const v = e.target.value; setDraft((d) => ({ ...d, placeId: v, zoneId: '', heldAt: '' })); setErrors((x) => ({ ...x, placeId: undefined })); if (v) setPlaceChoice(v); }} aria-invalid={Boolean(errors.placeId)} aria-describedby={errors.placeId ? `${uid}-placeId-err` : `${uid}-placeId-help`}>
+                  <select id={`${uid}-placeId`} aria-required="true" className="select" value={draft.placeId} onChange={(e) => { const v = e.target.value; setDraft((d) => ({ ...d, placeId: v, zoneId: '', heldAt: '' })); setErrors((x) => ({ ...x, placeId: undefined })); if (v) setPlaceChoice(v); }} aria-invalid={Boolean(errors.placeId)} aria-describedby={errors.placeId ? `${uid}-placeId-err` : `${uid}-placeId-help`}>
                     <option value="">Choose a place or event</option>
                     {meta?.places.map((p) => <option key={p.id} value={p.id}>{p.name} · {PLACE_TYPE_LABEL[p.type]}</option>)}
                   </select>
                 </Field>
                 <Field id={`${uid}-zoneId`} label="Approximate area" helper={place ? `Areas configured for ${place.name}. Shown publicly.` : 'Choose a place first.'} error={errors.zoneId}>
-                  <select id={`${uid}-zoneId`} className="select" value={draft.zoneId} disabled={!place} onChange={(e) => up('zoneId', e.target.value)} aria-invalid={Boolean(errors.zoneId)} aria-describedby={errors.zoneId ? `${uid}-zoneId-err` : `${uid}-zoneId-help`}>
+                  <select id={`${uid}-zoneId`} aria-required="true" className="select" value={draft.zoneId} disabled={!place} onChange={(e) => up('zoneId', e.target.value)} aria-invalid={Boolean(errors.zoneId)} aria-describedby={errors.zoneId ? `${uid}-zoneId-err` : `${uid}-zoneId-help`}>
                     <option value="">{place ? 'Choose an area' : 'Choose a place first'}</option>
                     {place?.areas.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
                   </select>

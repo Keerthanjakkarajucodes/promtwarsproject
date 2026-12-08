@@ -203,15 +203,24 @@ function Toasts() {
 export function Layout() {
   const { unread, waking, reduceMotion, setReduceMotion, ready, bootError, retryBoot } = useApp();
   const location = useLocation();
+  const [routeAnnouncement, setRouteAnnouncement] = useState('');
   useEffect(() => {
     window.scrollTo({ top: 0 });
     const main = document.getElementById('main');
     main?.focus({ preventScroll: true });
+    // Give each route a descriptive title and announce it to screen readers once its heading renders.
+    const timer = window.setTimeout(() => {
+      const heading = main?.querySelector('h1')?.textContent?.trim();
+      document.title = heading ? `${heading} · TRACE` : 'TRACE · Lost and found';
+      if (heading) setRouteAnnouncement(heading);
+    }, 400);
+    return () => window.clearTimeout(timer);
   }, [location.pathname]);
 
   return (
     <>
       <a href="#main" className="skip-link">Skip to content</a>
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="route-announcer">{routeAnnouncement}</p>
       <header className="topbar">
         <div className="container">
           <Link to="/" className="brand" aria-label="TRACE home"><LogoMark /><span className="brand-word">TRACE</span></Link>

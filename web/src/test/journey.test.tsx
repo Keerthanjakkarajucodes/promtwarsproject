@@ -60,6 +60,8 @@ describe('TRACE web journeys against the real API', () => {
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: /Campuses, public spaces and events/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /skip to content/i })).toHaveAttribute('href', '#main');
+    await waitFor(() => expect(document.title).toMatch(/· TRACE$/));
+    expect(screen.getByTestId('route-announcer')).not.toBeEmptyDOMElement();
     await expectAccessible();
   });
 

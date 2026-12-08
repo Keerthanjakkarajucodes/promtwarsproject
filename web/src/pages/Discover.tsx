@@ -128,7 +128,7 @@ export function Discover() {
 
       {sheet && (
         <>
-          <div className="sheet-backdrop" onClick={() => setSheet(false)} />
+          <div className="sheet-backdrop" onClick={() => setSheet(false)} aria-hidden="true" />
           <div className="sheet" role="dialog" aria-modal="true" aria-label="Filters">
             <div className="spread" style={{ marginBottom: 16 }}>
               <h2 className="h3">Filters</h2>
