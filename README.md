@@ -78,20 +78,22 @@ Every lead shows four evidence rows (Photo, Description, Time, Place), a band (S
 ## Efficiency
 
 - Two-stage matching: a cheap deterministic pre-filter narrows candidates before any Gemini call.
-- Images are resized client-side before upload; gzip compression on API responses; immutable caching for hashed web assets.
-- Firebase, QR and GSAP code are lazy-loaded so the first page stays small.
+- Per-user reads (my reports, notifications, a report's agent timeline, claims) use indexed Firestore `where` filters (`IndexFilter` in `server/src/store/store.ts`), so only matching documents are read; the in-memory store filters before cloning.
+- Images are resized client-side before upload; gzip compression on API responses; `Cache-Control: no-store` on personal API data, short public caching for metadata, immutable caching for hashed web assets.
+- The notification bell polls only while the tab is visible; Firebase, QR and GSAP code are lazy-loaded so the first page stays small.
 
 ## Accessibility
 
-- Semantic landmarks, skip link, labelled form controls, visible focus styles and live regions for async status.
-- Respects `prefers-reduced-motion`; colour contrast checked with axe-core on every main page (zero violations locally).
-- Fully keyboard operable, including the help chat and the recovery-code flow.
+- Semantic landmarks, skip link, labelled form controls with `aria-invalid`, `aria-required` and `aria-describedby` errors, visible focus styles and live regions for async status.
+- On every route change focus moves to the main region, the document title updates to the page heading, and the new page is announced to screen readers.
+- Respects `prefers-reduced-motion`; fully keyboard operable, including the help chat and the recovery-code flow.
+- axe-core runs inside the automated test suite on every page of the recovery journey, and in real Chrome (including colour contrast) on 13 pages with zero violations.
 
 ## Testing
 
-- 55 server tests (Vitest + Supertest): scoring, pre-filter, verification safety, full API journeys, cross-account authorization, privacy assertions, recovery-code expiry / reuse / lockout, rate limits and assistant grounding.
-- 22 web tests (Vitest + Testing Library): evidence UI, auth forms, report actions and help chat.
-- GitHub Actions CI runs typecheck, tests, lint and build on every push.
+- **Server (69 tests, ~88% statement coverage):** scoring, pre-filter, verification safety, full API journeys, cross-account authorization, privacy assertions, recovery-code expiry / reuse / lockout, rate limits, cache headers, Gemini fallback and cooldown (mocked), seed idempotency, store index filters and assistant grounding.
+- **Web (29 tests):** component tests plus full-stack journey tests that render the real app against the real API and walk claim → private answers → finder approval → desk handover → one-time code → recovered, with axe-core checks on each page.
+- Coverage thresholds are enforced (`npm run test:coverage`), and GitHub Actions CI runs typecheck, coverage, lint and build on every push.
 
 ## Stack
 
@@ -115,7 +117,7 @@ npm run dev:web                      # http://localhost:5173 (proxies /api)
 npm run check   # typecheck server + web, then all tests
 ```
 
-Server tests (55) cover scoring, the pre-filter, verification safety rules, a full API journey with privacy assertions, Firebase token verification (with an injected verifier), cross-account authorization, demo/real separation, public-safe search, and the assistant's grounding, injection handling and fallback. Web tests (22) cover the evidence UI, sign-up/sign-in validation and errors, safe redirects, and the help chat.
+Server tests (69) cover scoring, the pre-filter, verification safety rules, a full API journey with privacy assertions, Firebase token verification (with an injected verifier), cross-account authorization, demo/real separation, public-safe search, and the assistant's grounding, injection handling and fallback. Web tests (29) cover the evidence UI, sign-up/sign-in validation and errors, safe redirects, and the help chat.
 
 ## Deploy
 

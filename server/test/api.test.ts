@@ -19,6 +19,18 @@ describe('TRACE API', () => {
     app = createApp(new MemoryStore()).app;
   });
 
+  it('marks personal responses no-store and lets public metadata be cached briefly', async () => {
+    const health = await request(app).get('/api/health');
+    expect(health.headers['cache-control']).toBe('no-store');
+    const meta = await request(app).get('/api/meta');
+    expect(meta.headers['cache-control']).toBe('public, max-age=300');
+  });
+
+  it('compresses large responses', async () => {
+    const meta = await request(app).get('/api/meta').set('Accept-Encoding', 'gzip');
+    expect(meta.headers['content-encoding']).toBe('gzip');
+  });
+
   it('reports health', async () => {
     const res = await request(app).get('/api/health');
     expect(res.status).toBe(200);

@@ -196,14 +196,14 @@ export class TraceService {
     if (!['open', 'possible_match', 'verification_requested'].includes(found.status)) throw new HttpError(409, 'This item is no longer available to claim.', 'conflict');
     if (realmOf(found.ownerId) !== realmOf(user.id)) throw new HttpError(403, 'Demo people and real accounts can’t claim each other’s items.', 'realm');
 
-    const mine = await this.store.list('matches', (m) => m.foundId === foundId && m.ownerId === user.id);
+    const mine = await this.store.list('matches', (m) => m.ownerId === user.id, { field: 'foundId', op: '==', value: foundId });
     const active = mine.find((m) => m.status === 'suggested' || m.status === 'verifying');
     if (active) return this.claim(user, active.id);
     if (mine.some((m) => m.status === 'declined')) throw new HttpError(409, 'The finder already reviewed your claim for this item and couldn’t confirm it.', 'conflict');
     if (mine.some((m) => m.status === 'approved' || m.status === 'handoff' || m.status === 'recovered')) throw new HttpError(409, 'Your claim for this item was already approved. Check your Match Inbox.', 'conflict');
 
     const ts = now();
-    const ownLost = (await this.store.list('reports', (r) => r.ownerId === user.id && r.type === 'lost' && r.category === found.category && (r.status === 'open' || r.status === 'possible_match')))
+    const ownLost = (await this.store.list('reports', (r) => r.type === 'lost' && r.category === found.category && (r.status === 'open' || r.status === 'possible_match'), { field: 'ownerId', op: '==', value: user.id }))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
     let lost = ownLost;
     if (!lost) {
@@ -510,7 +510,7 @@ export class TraceService {
 
   // ---------- reads ----------
   async timeline(reportId: string) {
-    const events = await this.store.list('events', (e) => e.reportIds.includes(reportId));
+    const events = await this.store.list('events', undefined, { field: 'reportIds', op: 'array-contains', value: reportId });
     return events.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
@@ -545,12 +545,12 @@ export class TraceService {
   }
 
   async notifications(user: User) {
-    const list = await this.store.list('notifications', (n) => n.userId === user.id);
+    const list = await this.store.list('notifications', undefined, { field: 'userId', op: '==', value: user.id });
     return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 50);
   }
 
   async markRead(user: User) {
-    for (const n of await this.store.list('notifications', (x) => x.userId === user.id && !x.read)) {
+    for (const n of await this.store.list('notifications', (x) => !x.read, { field: 'userId', op: '==', value: user.id })) {
       n.read = true;
       await this.store.put('notifications', n);
     }

@@ -51,6 +51,16 @@ export function createApp(store: Store, options: AppOptions = {}) {
   app.use(compression());
   app.use(cors({ origin: config.corsOrigins }));
   app.use(express.json({ limit: '1mb' }));
+  // API responses may carry personal data, so browsers and proxies must not cache them by default.
+  // Public, static responses (meta, images) opt in to caching explicitly below.
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+  app.use('/api/meta', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    next();
+  });
   app.use('/api', rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: true, legacyHeaders: false, message: { error: { code: 'rate_limited', message: 'Too many requests. Please wait a minute.' } } }));
   const writeLimit = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, message: { error: { code: 'rate_limited', message: 'Too many requests. Please wait a minute.' } } });
   const codeLimit = rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: true, legacyHeaders: false, message: { error: { code: 'rate_limited', message: 'Too many attempts. Please wait a minute.' } } });
@@ -105,7 +115,7 @@ export function createApp(store: Store, options: AppOptions = {}) {
 
   app.get('/api/me/reports', h(async (req) => {
     const user = requireUser(req);
-    const reports = await store.list('reports', (r) => r.ownerId === user.id);
+    const reports = await store.list('reports', undefined, { field: 'ownerId', op: '==', value: user.id });
     return { reports: reports.sort((a, b) => b.createdAt.localeCompare(a.createdAt)) };
   }));
 
@@ -132,7 +142,7 @@ export function createApp(store: Store, options: AppOptions = {}) {
   app.post('/api/reports', writeLimit, h(async (req) => {
     const user = requireWriter(req);
     const body = NewReportSchema.parse(req.body);
-    const pool = await store.list('reports', (r) => r.ownerId === user.id && r.type === body.type && r.category === body.category && r.status !== 'closed');
+    const pool = await store.list('reports', (r) => r.type === body.type && r.category === body.category && r.status !== 'closed', { field: 'ownerId', op: '==', value: user.id });
     const duplicate = pool.find((r: Report) => r.title.toLowerCase() === body.title.toLowerCase() && Date.now() - Date.parse(r.createdAt) < 86_400_000);
     if (duplicate && req.query.force !== '1') throw new HttpError(409, 'You already filed a very similar report today.', `duplicate:${duplicate.id}`);
     return service.createReport(user, body);

@@ -1,6 +1,6 @@
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { adminApp } from '../firebase.js';
-import type { CollectionName, Collections, Store } from './store.js';
+import type { CollectionName, Collections, IndexFilter, Store } from './store.js';
 
 export class FirestoreStore implements Store {
   readonly kind = 'firestore' as const;
@@ -22,8 +22,10 @@ export class FirestoreStore implements Store {
     await this.db.collection(col).doc((doc as { id: string }).id).set(doc as FirebaseFirestore.DocumentData);
   }
 
-  async list<K extends CollectionName>(col: K, where?: (doc: Collections[K]) => boolean) {
-    const snap = await this.db.collection(col).get();
+  async list<K extends CollectionName>(col: K, where?: (doc: Collections[K]) => boolean, index?: IndexFilter<Collections[K]>) {
+    // Single-field filters use Firestore's automatic indexes, so no composite index setup is needed.
+    const ref = this.db.collection(col);
+    const snap = await (index ? ref.where(index.field, index.op, index.value) : ref).get();
     const all = snap.docs.map((d) => d.data() as Collections[K]);
     return where ? all.filter(where) : all;
   }

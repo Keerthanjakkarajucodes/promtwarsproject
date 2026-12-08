@@ -122,8 +122,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!user) return;
     refreshUnread();
-    const t = setInterval(refreshUnread, 15000);
-    return () => clearInterval(t);
+    // Poll only while the tab is visible, and catch up as soon as it becomes visible again.
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') refreshUnread();
+    }, 15000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refreshUnread();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [user, refreshUnread]);
 
   /** Leaves any Firebase account so a demo person or guest is never mixed up with a real account. */

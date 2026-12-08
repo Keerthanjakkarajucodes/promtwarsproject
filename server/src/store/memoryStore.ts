@@ -1,4 +1,4 @@
-import type { CollectionName, Collections, Store } from './store.js';
+import { matchesIndex, type CollectionName, type Collections, type IndexFilter, type Store } from './store.js';
 
 export class MemoryStore implements Store {
   readonly kind = 'memory' as const;
@@ -22,9 +22,14 @@ export class MemoryStore implements Store {
     this.col(col).set((doc as { id: string }).id, structuredClone(doc));
   }
 
-  async list<K extends CollectionName>(col: K, where?: (doc: Collections[K]) => boolean) {
-    const all = [...this.col(col).values()].map((d) => structuredClone(d) as Collections[K]);
-    return where ? all.filter(where) : all;
+  async list<K extends CollectionName>(col: K, where?: (doc: Collections[K]) => boolean, index?: IndexFilter<Collections[K]>) {
+    // Filter before cloning so only matching documents are copied.
+    const out: Collections[K][] = [];
+    for (const raw of this.col(col).values()) {
+      const doc = raw as Collections[K];
+      if (matchesIndex(doc, index) && (!where || where(doc))) out.push(structuredClone(doc));
+    }
+    return out;
   }
 
   async remove<K extends CollectionName>(col: K, id: string) {
