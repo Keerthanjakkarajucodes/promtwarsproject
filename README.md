@@ -71,6 +71,7 @@ Every lead shows four evidence rows (Photo, Description, Time, Place), a band (S
 - Secrets (Gemini key, Firebase service account, session secret) live only in backend environment variables; nothing secret ships to the browser.
 - Authorization is enforced on the server for every report, match, handover and code route; public responses strip owner ids, exact locations, private answers and finder notes.
 - Recovery codes are stored only as an HMAC hash, expire, are single use and lock after 5 attempts.
+- Content-Security-Policy, HSTS, X-Frame-Options and nosniff on the web app (`web/vercel.json`); `npm audit` reports 0 production vulnerabilities in server and web.
 - Helmet security headers, strict CORS allow-list, Zod validation on every input, JSON body limit and per-route rate limits.
 - The help assistant only sees public-safe report cards and treats user text as untrusted (prompt-injection tests included).
 
