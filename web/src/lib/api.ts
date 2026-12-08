@@ -1,0 +1,102 @@
+import type { AgentEvent, InboxItem, Match, Meta, Notification, Report, User, Verification } from './types';
+
+export const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? '';
+const TOKEN_KEY = 'trace.token';
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  fields: { path: string; message: string }[];
+  constructor(status: number, message: string, code = 'error', fields: { path: string; message: string }[] = []) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.fields = fields;
+  }
+}
+
+let token: string | null = typeof localStorage !== 'undefined' ? localStorage.getItem(TOKEN_KEY) : null;
+export const setToken = (t: string | null) => {
+  token = t;
+  if (t) localStorage.setItem(TOKEN_KEY, t);
+  else localStorage.removeItem(TOKEN_KEY);
+};
+export const hasToken = () => Boolean(token);
+
+/** Listeners notified when a request is slow (e.g. the free-tier server waking up). */
+type SlowListener = (slow: boolean) => void;
+const slowListeners = new Set<SlowListener>();
+export const onSlow = (fn: SlowListener) => {
+  slowListeners.add(fn);
+  return () => {
+    slowListeners.delete(fn);
+  };
+};
+let inflightSlow = 0;
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body) headers.set('Content-Type', 'application/json');
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  let flagged = false;
+  const timer = setTimeout(() => {
+    flagged = true;
+    inflightSlow++;
+    slowListeners.forEach((l) => l(true));
+  }, 4000);
+  try {
+    const res = await fetch(`${API_URL}/api${path}`, { ...init, headers });
+    const body = res.status === 204 ? null : await res.json().catch(() => null);
+    if (!res.ok) {
+      const err = body?.error ?? {};
+      throw new ApiError(res.status, err.message ?? 'Something went wrong.', err.code, err.fields);
+    }
+    return body as T;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    throw new ApiError(0, 'Can’t reach TRACE right now. Check your connection and try again.', 'network');
+  } finally {
+    clearTimeout(timer);
+    if (flagged) {
+      inflightSlow--;
+      if (inflightSlow === 0) slowListeners.forEach((l) => l(false));
+    }
+  }
+}
+
+const post = <T>(path: string, body?: unknown) => request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) });
+
+export interface ImagePayload { mime: 'image/jpeg' | 'image/png' | 'image/webp'; data: string }
+export interface NewReport {
+  type: 'lost' | 'found'; category: string; title: string; description: string; zoneId: string; exactLocation?: string;
+  timeFrom: string; timeTo: string; image?: ImagePayload; privateAnswers?: Record<string, string>;
+  attributes?: { colour?: string; brand?: string; material?: string; marks?: string[]; summary?: string };
+}
+
+export const api = {
+  session: (body: { persona?: string; name?: string }) => post<{ token: string; user: User }>('/session', body),
+  me: () => request<{ user: User }>('/me'),
+  meta: () => request<Meta>('/meta'),
+  health: () => request<{ ok: boolean; ai: boolean; store: string }>('/health'),
+  reports: (params: Record<string, string | undefined>) => {
+    const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]).toString();
+    return request<{ reports: Report[] }>(`/reports${qs ? `?${qs}` : ''}`);
+  },
+  myReports: () => request<{ reports: Report[] }>('/me/reports'),
+  report: (id: string) => request<{ report: Report; isOwner: boolean; private?: { exactLocation?: string; answers: Record<string, string> }; leads: { match: Match; report: Report }[]; timeline: AgentEvent[] }>(`/reports/${id}`),
+  intake: (body: { category: string; title: string; description: string; image?: ImagePayload }) => post<{ attributes: Report['attributes']; source: 'ai' | 'rules'; sensitive: boolean }>('/intake', body),
+  createReport: (body: NewReport, force = false) => post<{ report: Report; matches: Match[] }>(`/reports${force ? '?force=1' : ''}`, body),
+  closeReport: (id: string) => post<{ report: Report }>(`/reports/${id}/close`),
+  inbox: () => request<{ items: InboxItem[] }>('/inbox'),
+  match: (id: string) => request<{ match: Match; lost: Report; found: Report }>(`/matches/${id}`),
+  claim: (matchId: string) => post<{ verification: Verification }>(`/matches/${matchId}/claim`),
+  verification: (id: string) => request<{ verification: Verification; match: Match; found: Report; lost: Report; demoHints?: Record<string, string> }>(`/verifications/${id}`),
+  answer: (id: string, answers: Record<string, string>) => post<{ verification: Verification }>(`/verifications/${id}/answers`, { answers }),
+  decide: (id: string, decision: 'approve' | 'decline') => post<{ verification: Verification; match: Match }>(`/verifications/${id}/decision`, { decision }),
+  handoff: (matchId: string, body: { zoneId: string; time: string; note?: string }) => post<{ match: Match }>(`/matches/${matchId}/handoff`, body),
+  confirm: (matchId: string) => post<{ match: Match }>(`/matches/${matchId}/confirm`),
+  notifications: () => request<{ notifications: Notification[] }>('/notifications'),
+  markRead: () => post<{ ok: true }>('/notifications/read'),
+};
+
+export const imageUrl = (id?: string) => (id ? `${API_URL}/api/images/${id}` : undefined);

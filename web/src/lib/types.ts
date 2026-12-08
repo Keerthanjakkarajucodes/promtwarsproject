@@ -1,0 +1,37 @@
+// Mirrors the API's public shapes (server/src/domain/types.ts).
+export type Category = 'phone' | 'laptop' | 'wallet' | 'bag' | 'keys' | 'id_card' | 'book' | 'electronics' | 'accessory' | 'other';
+export type ReportType = 'lost' | 'found';
+export type ReportStatus = 'open' | 'possible_match' | 'verification_requested' | 'handoff_arranged' | 'recovered' | 'closed';
+export type EvidenceLevel = 'match' | 'partial' | 'conflict' | 'unknown';
+export type EvidenceSignal = 'photo' | 'description' | 'time' | 'place';
+export type LeadBand = 'strong' | 'possible' | 'weak';
+export type AgentName = 'intake' | 'matcher' | 'verifier' | 'coordinator';
+
+export interface User { id: string; name: string; demo: boolean }
+export interface Attributes { colour?: string; brand?: string; material?: string; marks?: string[]; summary?: string }
+export interface Report {
+  id: string; code: string; type: ReportType; category: Category; title: string; description: string; zoneId: string;
+  timeFrom: string; timeTo: string; imageId?: string; attributes: Attributes; attributesSource: 'ai' | 'rules' | 'user';
+  status: ReportStatus; ownerId: string; ownerName: string; demo: boolean; createdAt: string; updatedAt: string;
+}
+export interface Evidence { signal: EvidenceSignal; level: EvidenceLevel; reason: string }
+export interface Handoff { zoneId: string; time: string; note?: string; confirmedBy: string[] }
+export interface Match {
+  id: string; lostId: string; foundId: string; ownerId: string; finderId: string; score: number; band: LeadBand; evidence: Evidence[];
+  uncertainty: string; source: 'ai' | 'rules'; status: 'suggested' | 'verifying' | 'approved' | 'declined' | 'handoff' | 'recovered' | 'dismissed';
+  verificationId?: string; handoff?: Handoff; createdAt: string; updatedAt: string;
+}
+export type GradeLevel = 'consistent' | 'partly' | 'not_consistent' | 'unanswered';
+export interface Verification {
+  id: string; matchId: string; claimantId: string; finderId: string; questions: { id: string; prompt: string }[];
+  answers?: Record<string, string>; grades?: { questionId: string; level: GradeLevel; reason: string }[];
+  summary?: 'strong' | 'mixed' | 'low'; gradedBy?: 'ai' | 'rules'; attempts: number;
+  status: 'awaiting_answers' | 'awaiting_review' | 'approved' | 'declined'; createdAt: string; updatedAt: string;
+}
+export interface Notification { id: string; type: string; title: string; body: string; link: string; read: boolean; createdAt: string }
+export interface AgentEvent { id: string; agent: AgentName; message: string; status: 'done' | 'fallback' | 'failed'; createdAt: string }
+export interface Meta {
+  categories: Category[]; zones: { id: string; name: string }[]; handoverZones: string[];
+  questions: Record<Category, { id: string; prompt: string; hint: string }[]>; ai: boolean;
+}
+export interface InboxItem { match: Match; lost: Report; found: Report; role: 'owner' | 'finder'; verification?: Verification }
