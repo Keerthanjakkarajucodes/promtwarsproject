@@ -15,7 +15,8 @@ export const config = {
   aiTimeoutMs: Number(process.env.AI_TIMEOUT_MS ?? 12000),
   /** JSON (raw or base64) for a Firebase service account. When absent, an in-memory store with demo data is used. */
   firebaseServiceAccount: process.env.FIREBASE_SERVICE_ACCOUNT ?? '',
-  corsOrigins: list(process.env.CORS_ORIGINS),
+  /** Allowed browser origins. Defaults to the production web app and local development. */
+  corsOrigins: list(process.env.CORS_ORIGINS).length ? list(process.env.CORS_ORIGINS) : ['https://promtwarsproject.vercel.app', 'http://localhost:5173', 'http://localhost:4173'],
   sessionSecret: process.env.SESSION_SECRET || (isProd ? '' : 'dev-only-secret') || crypto.randomBytes(32).toString('hex'),
 };
 

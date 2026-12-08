@@ -4,6 +4,7 @@ import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import { ZodError } from 'zod';
 import { intakeAgent } from './ai/agents.js';
+import { generateJson, lastModelUsed } from './ai/gemini.js';
 import { aiEnabled, config } from './config.js';
 import { authOptional, issueToken, newGuest, PERSONAS, requireUser } from './auth.js';
 import { CATEGORIES, type Report } from './domain/types.js';
@@ -25,13 +26,27 @@ export function createApp(store: Store) {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-  app.use(cors({ origin: config.corsOrigins.length ? config.corsOrigins : true }));
+  app.use(cors({ origin: config.corsOrigins }));
   app.use(express.json({ limit: '1mb' }));
   app.use('/api', rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false }));
   const writeLimit = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, message: { error: { code: 'rate_limited', message: 'Too many requests. Please wait a minute.' } } });
   app.use(authOptional);
 
   app.get('/api/health', (_req, res) => res.json({ ok: true, ai: aiEnabled(), store: store.kind }));
+
+  // Live Gemini check, cached for 10 minutes so it cannot be used to burn quota.
+  let aiCheck: { status: 'ok' | 'failed' | 'off'; model: string | null; checkedAt: string } | null = null;
+  app.get('/api/health/ai', writeLimit, h(async () => {
+    if (!aiEnabled()) return { status: 'off', model: null, checkedAt: new Date().toISOString() };
+    if (aiCheck && Date.now() - Date.parse(aiCheck.checkedAt) < 600_000) return aiCheck;
+    try {
+      await generateJson<{ ok: boolean }>('Reply with the JSON object {"ok": true} and nothing else.');
+      aiCheck = { status: 'ok', model: lastModelUsed, checkedAt: new Date().toISOString() };
+    } catch {
+      aiCheck = { status: 'failed', model: null, checkedAt: new Date().toISOString() };
+    }
+    return aiCheck;
+  }));
 
   app.post('/api/session', writeLimit, h(async (req) => {
     const body = SessionSchema.parse(req.body ?? {});

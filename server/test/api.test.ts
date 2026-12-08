@@ -25,6 +25,17 @@ describe('TRACE API', () => {
     expect(res.body.ai).toBe(false);
   });
 
+  it('only allows the TRACE web origins via CORS', async () => {
+    const ok = await request(app).get('/api/health').set('Origin', 'https://promtwarsproject.vercel.app');
+    expect(ok.headers['access-control-allow-origin']).toBe('https://promtwarsproject.vercel.app');
+    const bad = await request(app).get('/api/health').set('Origin', 'https://evil.example');
+    expect(bad.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  it('reports AI as off without a key', async () => {
+    expect((await request(app).get('/api/health/ai')).body.status).toBe('off');
+  });
+
   it('rejects unauthenticated writes and invalid input', async () => {
     expect((await request(app).post('/api/reports').send({})).status).toBe(401);
     const auth = await session(app);

@@ -14,6 +14,9 @@ export interface ImagePart {
 
 export class AiUnavailableError extends Error {}
 
+/** Model that answered the most recent successful call (for the health check). */
+export let lastModelUsed: string | null = null;
+
 /**
  * Calls Gemini and parses a JSON response. Retries once on the fallback model.
  * Throws AiUnavailableError when AI is not configured or both attempts fail, so callers can use rule-based fallbacks.
@@ -42,7 +45,9 @@ export async function generateJson<T>(prompt: string, images: ImagePart[] = [], 
         },
       });
       const text = res.text ?? '';
-      return JSON.parse(text) as T;
+      const parsed = JSON.parse(text) as T;
+      lastModelUsed = model;
+      return parsed;
     } catch (err) {
       lastError = err;
       console.warn(`[ai] ${model} failed: ${err instanceof Error ? err.name : 'error'}`);
