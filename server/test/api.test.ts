@@ -56,7 +56,7 @@ describe('TRACE API', () => {
 
   it('requires private details and blocks secrets on found reports', async () => {
     const auth = await session(app, 'ravi');
-    const base = { type: 'found', category: 'bag', title: 'Navy backpack', description: 'Navy blue backpack with zip pocket', zoneId: 'library', timeFrom: iso(2), timeTo: iso(1), image: { mime: 'image/png', data: PIXEL } };
+    const base = { type: 'found', category: 'bag', title: 'Navy backpack', description: 'Navy blue backpack with zip pocket', placeId: 'northfield-campus', zoneId: 'library', timeFrom: iso(2), timeTo: iso(1), image: { mime: 'image/png', data: PIXEL } };
     expect((await request(app).post('/api/reports').set('Authorization', auth).send(base)).status).toBe(400);
     const secret = await request(app).post('/api/reports').set('Authorization', auth).send({ ...base, privateAnswers: { contents: 'phone passcode 1234', keychain: 'duck' } });
     expect(secret.body.error.code).toBe('secret_detected');
@@ -68,7 +68,7 @@ describe('TRACE API', () => {
     const meera = await session(app, 'meera');
 
     const found = await request(app).post('/api/reports').set('Authorization', ravi).send({
-      type: 'found', category: 'bag', title: 'Navy Wildcraft backpack', description: 'Navy blue Wildcraft backpack with a front zip pocket', zoneId: 'library',
+      type: 'found', category: 'bag', title: 'Navy Wildcraft backpack', description: 'Navy blue Wildcraft backpack with a front zip pocket', placeId: 'northfield-campus', zoneId: 'library',
       exactLocation: 'Reading room table 12', timeFrom: iso(1.5), timeTo: iso(1.2), image: { mime: 'image/png', data: PIXEL },
       privateAnswers: { contents: 'blue spiral notebook and steel water bottle', keychain: 'tiny eiffel tower keychain', damage: 'small tear near left strap' },
     });
@@ -81,7 +81,7 @@ describe('TRACE API', () => {
     expect(JSON.stringify(pub.body)).not.toContain('eiffel');
 
     const lost = await request(app).post('/api/reports').set('Authorization', aanya).send({
-      type: 'lost', category: 'bag', title: 'Blue backpack', description: 'Dark blue Wildcraft backpack with zip pocket, left in the library', zoneId: 'library', timeFrom: iso(2.5), timeTo: iso(1.6),
+      type: 'lost', category: 'bag', title: 'Blue backpack', description: 'Dark blue Wildcraft backpack with zip pocket, left in the library', placeId: 'northfield-campus', zoneId: 'library', timeFrom: iso(2.5), timeTo: iso(1.6),
     });
     expect(lost.status).toBe(200);
     expect(lost.body.matches.length).toBe(1);
@@ -90,7 +90,7 @@ describe('TRACE API', () => {
     expect(match.source).toBe('rules');
 
     // Duplicate detection
-    const dup = await request(app).post('/api/reports').set('Authorization', aanya).send({ type: 'lost', category: 'bag', title: 'Blue backpack', description: 'Dark blue Wildcraft backpack again', zoneId: 'library', timeFrom: iso(2.5), timeTo: iso(1.6) });
+    const dup = await request(app).post('/api/reports').set('Authorization', aanya).send({ type: 'lost', category: 'bag', title: 'Blue backpack', description: 'Dark blue Wildcraft backpack again', placeId: 'northfield-campus', zoneId: 'library', timeFrom: iso(2.5), timeTo: iso(1.6) });
     expect(dup.status).toBe(409);
 
     // Only the owner can claim
@@ -112,10 +112,17 @@ describe('TRACE API', () => {
     expect((await request(app).post(`/api/verifications/${v.id}/decision`).set('Authorization', aanya).send({ decision: 'approve' })).status).toBe(403);
     expect((await request(app).post(`/api/verifications/${v.id}/decision`).set('Authorization', ravi).send({ decision: 'approve' })).status).toBe(200);
 
-    const hand = await request(app).post(`/api/matches/${match.id}/handoff`).set('Authorization', ravi).send({ zoneId: 'library', time: iso(-1) });
+    const hand = await request(app).post(`/api/matches/${match.id}/handoff`).set('Authorization', ravi).send({ placeId: 'northfield-campus', zoneId: 'library', time: iso(-1) });
     expect(hand.body.match.status).toBe('handoff');
-    const c1 = await request(app).post(`/api/matches/${match.id}/confirm`).set('Authorization', ravi);
+    // No code before both agree; finder can't confirm without verifying a code.
+    expect((await request(app).post(`/api/matches/${match.id}/code`).set('Authorization', aanya)).status).toBe(409);
+    await request(app).post(`/api/matches/${match.id}/handoff/agree`).set('Authorization', aanya);
+    expect((await request(app).post(`/api/matches/${match.id}/confirm`).set('Authorization', ravi)).body.error.code).toBe('code_required');
+    const issued = await request(app).post(`/api/matches/${match.id}/code`).set('Authorization', aanya);
+    expect(issued.body.code).toMatch(/^[A-Z2-9]{5}-[A-Z2-9]{5}$/);
+    const c1 = await request(app).post(`/api/matches/${match.id}/code/verify`).set('Authorization', ravi).send({ code: issued.body.code });
     expect(c1.body.match.status).toBe('handoff');
+    expect(JSON.stringify(c1.body)).not.toContain('tokenHash');
     const c2 = await request(app).post(`/api/matches/${match.id}/confirm`).set('Authorization', aanya);
     expect(c2.body.match.status).toBe('recovered');
 
@@ -129,7 +136,7 @@ describe('TRACE API', () => {
 
   it('searches and filters reports', async () => {
     const ravi = await session(app, 'ravi');
-    await request(app).post('/api/reports').set('Authorization', ravi).send({ type: 'lost', category: 'keys', title: 'House keys', description: 'Three keys with duck keychain', zoneId: 'sports', timeFrom: iso(3), timeTo: iso(2) });
+    await request(app).post('/api/reports').set('Authorization', ravi).send({ type: 'lost', category: 'keys', title: 'House keys', description: 'Three keys with duck keychain', placeId: 'northfield-campus', zoneId: 'sports', timeFrom: iso(3), timeTo: iso(2) });
     expect((await request(app).get('/api/reports?q=duck')).body.reports.length).toBe(1);
     expect((await request(app).get('/api/reports?q=duck&type=found')).body.reports.length).toBe(0);
     expect((await request(app).get('/api/reports?category=nope')).status).toBe(400);

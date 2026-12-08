@@ -28,11 +28,12 @@ export function timeEvidence(lost: Report, found: Report): Evidence {
   return { signal: 'time', level: 'conflict', reason: `Found ${Math.round(gapHours / 24)} days later, which is unusually long.` };
 }
 
-/** Place evidence from approximate campus zones. */
+/** Place evidence from the approximate areas configured for the report's place. */
 export function placeEvidence(lost: Report, found: Report): Evidence {
   const a = zoneById(lost.zoneId);
   const b = zoneById(found.zoneId);
   if (!a || !b) return { signal: 'place', level: 'unknown', reason: 'Location not given.' };
+  if (a.placeId !== b.placeId) return { signal: 'place', level: 'conflict', reason: 'Reported at different places.' };
   if (a.id === b.id) return { signal: 'place', level: 'match', reason: `Both reported at ${a.name}.` };
   const d = zoneDistance(a.id, b.id);
   if (d <= 250) return { signal: 'place', level: 'partial', reason: `${a.name} and ${b.name} are close to each other.` };

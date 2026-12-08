@@ -103,9 +103,10 @@ function AccountMenu() {
   useClickOutside(ref, () => setOpen(false), open);
   if (!user) return null;
   const kind = user.kind ?? (user.demo ? 'demo' : 'guest');
-  const choose = async (p: 'aanya' | 'ravi' | 'meera' | 'guest') => {
+  const choose = async (p: 'aanya' | 'ravi' | 'meera' | 'desk' | 'guest') => {
     setOpen(false);
     await switchPersona(p);
+    if (p === 'desk') navigate('/desk');
   };
   const goSignIn = (mode?: 'signup') => {
     setOpen(false);
@@ -115,7 +116,8 @@ function AccountMenu() {
   const personas = [
     { key: 'aanya' as const, name: 'Aanya S.', role: 'Lost AirPods (owner)' },
     { key: 'ravi' as const, name: 'Ravi K.', role: 'Found items (finder)' },
-    { key: 'meera' as const, name: 'Meera P.', role: 'Another student' },
+    { key: 'meera' as const, name: 'Meera P.', role: 'Festival-goer (declined claim)' },
+    { key: 'desk' as const, name: 'Help Desk (demo)', role: 'Verifies codes at desks' },
   ];
   const status = kind === 'account' ? 'Signed in' : kind === 'demo' ? 'Demo person' : 'Browsing as guest';
   return (

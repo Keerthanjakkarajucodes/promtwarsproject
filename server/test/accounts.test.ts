@@ -17,8 +17,8 @@ const ACCOUNTS: Record<string, { uid: string; email: string; name?: string }> = 
 const verifier: IdTokenVerifier = async (t) => ACCOUNTS[t] ?? null;
 const bearer = (t: string) => `Bearer ${t}`;
 
-const lostBag = { type: 'lost', category: 'bag', title: 'Grey laptop backpack', description: 'Grey backpack with a laptop sleeve and a red keychain', zoneId: 'library', exactLocation: 'Second floor, desk 14', timeFrom: iso(6), timeTo: iso(4) };
-const foundBag = { type: 'found', category: 'bag', title: 'Grey backpack', description: 'Grey backpack with laptop sleeve and red keychain', zoneId: 'library', exactLocation: 'Reading room shelf B', timeFrom: iso(4), timeTo: iso(3), image: { mime: 'image/png', data: PIXEL }, privateAnswers: { contents: 'blue notebook and charger', keychain: 'red rubber duck' } };
+const lostBag = { type: 'lost', category: 'bag', title: 'Grey laptop backpack', description: 'Grey backpack with a laptop sleeve and a red keychain', placeId: 'northfield-campus', zoneId: 'library', exactLocation: 'Second floor, desk 14', timeFrom: iso(6), timeTo: iso(4) };
+const foundBag = { type: 'found', category: 'bag', title: 'Grey backpack', description: 'Grey backpack with laptop sleeve and red keychain', placeId: 'northfield-campus', zoneId: 'library', exactLocation: 'Reading room shelf B', timeFrom: iso(4), timeTo: iso(3), image: { mime: 'image/png', data: PIXEL }, privateAnswers: { contents: 'blue notebook and charger', keychain: 'red rubber duck' } };
 
 describe('Firebase accounts', () => {
   let app: ReturnType<typeof createApp>['app'];

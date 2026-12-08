@@ -30,6 +30,8 @@ export interface User {
   demo: boolean;
   kind?: UserKind;
   email?: string;
+  /** Firebase auth_time (seconds): used to require a recent sign-in for sensitive steps. */
+  authTime?: number;
 }
 
 /** Public report record. Private fields live in PrivateDetails and are never serialised to other users. */
@@ -40,7 +42,11 @@ export interface Report {
   category: Category;
   title: string;
   description: string;
+  /** The place or event this report belongs to (older reports default to the demo campus). */
+  placeId?: string;
   zoneId: string;
+  /** Found items only: id of a staffed desk where the finder dropped the item, if any. */
+  heldAt?: string;
   timeFrom: string;
   timeTo: string;
   imageId?: string;
@@ -73,10 +79,25 @@ export interface Evidence {
 export type MatchStatus = 'suggested' | 'verifying' | 'approved' | 'declined' | 'handoff' | 'recovered' | 'dismissed';
 
 export interface Handoff {
+  /** Handoff point id from the report's place configuration. */
   zoneId: string;
+  /** desk = the item is handed over at (or held by) a staffed desk; meet = finder and owner meet at a public point. */
+  method?: 'desk' | 'meet';
   time: string;
   note?: string;
   confirmedBy: string[];
+  /** Users who agreed the proposed handover (both are needed). */
+  agreedBy?: string[];
+  /** One-time recovery code: only an HMAC hash is stored. Never returned to clients. */
+  tokenHash?: string;
+  tokenExpiresAt?: string;
+  tokenUsedAt?: string;
+  tokenAttempts?: number;
+  /** The claimant may (re)generate a code: true when the handoff is agreed, and again after the finder approves a reissue. */
+  tokenIssuable?: boolean;
+  tokenIssuedAt?: string;
+  reissueRequested?: boolean;
+  verifiedBy?: 'finder' | 'desk';
 }
 
 export interface Match {

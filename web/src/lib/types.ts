@@ -14,10 +14,16 @@ export interface Attributes { colour?: string; brand?: string; material?: string
 export interface Report {
   id: string; code: string; type: ReportType; category: Category; title: string; description: string; zoneId: string;
   timeFrom: string; timeTo: string; imageId?: string; attributes: Attributes; attributesSource: 'ai' | 'rules' | 'user';
-  status: ReportStatus; ownerId: string; ownerName: string; demo: boolean; claimOnly?: boolean; createdAt: string; updatedAt: string;
+  status: ReportStatus; ownerId: string; ownerName: string; demo: boolean; claimOnly?: boolean; placeId?: string; heldAt?: string; createdAt: string; updatedAt: string;
 }
 export interface Evidence { signal: EvidenceSignal; level: EvidenceLevel; reason: string }
-export interface Handoff { zoneId: string; time: string; note?: string; confirmedBy: string[] }
+export interface Handoff {
+  zoneId: string; method?: 'desk' | 'meet'; time: string; note?: string; confirmedBy: string[]; agreedBy?: string[];
+  tokenExpiresAt?: string; tokenUsedAt?: string; tokenAttempts?: number; tokenIssuable?: boolean; tokenIssuedAt?: string; reissueRequested?: boolean; verifiedBy?: 'finder' | 'desk';
+}
+export type PlaceType = 'campus' | 'public_venue' | 'event';
+export interface HandoffPoint { id: string; name: string; kind: 'desk' | 'meeting_point'; staffed: boolean; hours?: string }
+export interface Place { id: string; name: string; type: PlaceType; demo: boolean; city: string; dates?: string; areas: { id: string; name: string }[]; handoffPoints: HandoffPoint[] }
 export interface Match {
   id: string; lostId: string; foundId: string; ownerId: string; finderId: string; score: number; band: LeadBand; evidence: Evidence[];
   uncertainty: string; source: 'ai' | 'rules'; status: 'suggested' | 'verifying' | 'approved' | 'declined' | 'handoff' | 'recovered' | 'dismissed';
@@ -33,7 +39,7 @@ export interface Verification {
 export interface Notification { id: string; type: string; title: string; body: string; link: string; read: boolean; createdAt: string }
 export interface AgentEvent { id: string; agent: AgentName; message: string; status: 'done' | 'fallback' | 'failed'; createdAt: string }
 export interface Meta {
-  categories: Category[]; zones: { id: string; name: string }[]; handoverZones: string[];
+  categories: Category[]; zones: { id: string; name: string; placeId?: string }[]; handoverZones: string[]; places: Place[];
   questions: Record<Category, { id: string; prompt: string; hint: string }[]>; ai: boolean;
 }
 export interface InboxItem { match: Match; lost: Report; found: Report; role: 'owner' | 'finder'; verification?: Verification }

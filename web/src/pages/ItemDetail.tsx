@@ -1,4 +1,4 @@
-import { ArrowLeft, Clock, Lock, MapPin, Search, Sparkles, Tag, User } from 'lucide-react';
+import { ArrowLeft, Building2, Clock, Lock, MapPin, Search, Sparkles, Tag, User } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { DemoTag, ErrorState, InfoBanner, ReportImage, StatusPill, TypeTag } from '../components/Bits';
@@ -9,6 +9,7 @@ import { useApp } from '../lib/app-context';
 import { CATEGORY_LABEL, windowLabel } from '../lib/format';
 import type { Match, Report } from '../lib/types';
 import { useAsync } from '../lib/useAsync';
+import { placeOfReport } from '../lib/place';
 import { NotFound } from './Misc';
 
 export function LeadAction({ match, role, onClaimed }: { match: Match; role: 'owner' | 'finder'; onClaimed?: () => void }) {
@@ -57,7 +58,9 @@ export function ItemDetail() {
   }
 
   const { report, isOwner, leads, timeline } = data;
-  const zone = meta?.zones.find((z) => z.id === report.zoneId)?.name ?? 'Campus';
+  const zone = meta?.zones.find((z) => z.id === report.zoneId)?.name ?? 'Area';
+  const place = placeOfReport(meta, report);
+  const heldAt = report.heldAt ? place?.handoffPoints.find((h) => h.id === report.heldAt)?.name : undefined;
   const justFiled = Boolean((location.state as { justFiled?: boolean } | null)?.justFiled);
   const a = report.attributes;
 
@@ -72,7 +75,9 @@ export function ItemDetail() {
           <p className="muted" style={{ marginTop: 8 }}>{report.description}</p>
           <dl className="dl" style={{ marginTop: 24 }}>
             <dt><span className="row" style={{ gap: 6 }}><Tag size={14} aria-hidden="true" />Category</span></dt><dd>{CATEGORY_LABEL[report.category]}</dd>
+            <dt><span className="row" style={{ gap: 6 }}><Building2 size={14} aria-hidden="true" />Place</span></dt><dd>{place?.name ?? 'Unknown place'}</dd>
             <dt><span className="row" style={{ gap: 6 }}><MapPin size={14} aria-hidden="true" />Area</span></dt><dd>{zone}</dd>
+            {heldAt && <><dt><span className="row" style={{ gap: 6 }}><Lock size={14} aria-hidden="true" />Held at</span></dt><dd>{heldAt}</dd></>}
             <dt><span className="row" style={{ gap: 6 }}><Clock size={14} aria-hidden="true" />{report.type === 'lost' ? 'Went missing' : 'Found'}</span></dt><dd>{windowLabel(report.timeFrom, report.timeTo)}</dd>
             <dt><span className="row" style={{ gap: 6 }}><User size={14} aria-hidden="true" />Reported by</span></dt><dd>{isOwner ? 'You' : report.ownerName}</dd>
           </dl>

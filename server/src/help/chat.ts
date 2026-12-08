@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AiUnavailableError, generateJson } from '../ai/gemini.js';
 import { CATEGORIES, type Category, type Report, type ReportType } from '../domain/types.js';
-import { ZONES } from '../domain/zones.js';
+import { placeById, placeOf, ZONES } from '../domain/zones.js';
 import type { Store } from '../store/store.js';
 import { FAQ, rankFaq, SUPPORT_HINT, type FaqEntry } from './faq.js';
 
@@ -52,7 +52,7 @@ export function toPublicCard(r: Report): PublicReportCard {
   return {
     id: r.id, type: r.type, category: r.category, title: r.title.slice(0, 60),
     summary: summary.length > 140 ? `${summary.slice(0, 137)}…` : summary,
-    area: zoneName(r.zoneId), reportedOn: r.createdAt.slice(0, 10), sample: r.demo,
+    area: `${zoneName(r.zoneId)}, ${placeById(placeOf(r))?.name ?? ''}`.replace(/, $/, ''), reportedOn: r.createdAt.slice(0, 10), sample: r.demo,
   };
 }
 

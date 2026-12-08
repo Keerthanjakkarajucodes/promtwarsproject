@@ -31,7 +31,7 @@ export function Landing() {
       <section className="hero">
         <div className="container hero-grid">
           <div>
-            <span className="label accent">Campus lost &amp; found, with AI detectives</span>
+            <span className="label accent">Lost &amp; found for campuses, public spaces and events</span>
             <h1 className="display-xl">Every lost item has a <span className="serif-italic accent">way home.</span></h1>
             <p className="body-lg lead-copy">Report what you lost or found. TRACE’s agents compare photos, descriptions, times and places, show you the evidence, and help the real owner prove it privately.</p>
             <div className="hero-ctas">

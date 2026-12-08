@@ -10,10 +10,11 @@ export const PERSONAS: Record<string, User> = {
   aanya: { id: 'u_demo_aanya', name: 'Aanya S.', demo: true, kind: 'demo' },
   ravi: { id: 'u_demo_ravi', name: 'Ravi K.', demo: true, kind: 'demo' },
   meera: { id: 'u_demo_meera', name: 'Meera P.', demo: true, kind: 'demo' },
+  desk: { id: 'u_demo_desk', name: 'Help Desk (demo)', demo: true, kind: 'demo' },
 };
 
 /** What we keep from a verified Firebase ID token. */
-export interface VerifiedIdentity { uid: string; email?: string; name?: string; emailVerified?: boolean }
+export interface VerifiedIdentity { uid: string; email?: string; name?: string; emailVerified?: boolean; authTime?: number }
 /** Verifies a Firebase ID token; returns null when it is invalid, expired or revoked. Injectable for tests. */
 export type IdTokenVerifier = (idToken: string) => Promise<VerifiedIdentity | null>;
 
@@ -22,7 +23,7 @@ export const firebaseVerifier: IdTokenVerifier = async (idToken) => {
   if (!app) return null;
   try {
     const t = await getAuth(app).verifyIdToken(idToken);
-    return { uid: t.uid, email: t.email, name: typeof t.name === 'string' ? t.name : undefined, emailVerified: t.email_verified };
+    return { uid: t.uid, email: t.email, name: typeof t.name === 'string' ? t.name : undefined, emailVerified: t.email_verified, authTime: t.auth_time };
   } catch {
     return null; // never log the token
   }
@@ -41,7 +42,7 @@ export function publicName(name: string | undefined, email: string | undefined):
 }
 
 export function accountUser(id: VerifiedIdentity): User {
-  return { id: `fb_${id.uid}`, name: publicName(id.name, id.email), demo: false, kind: 'account', email: id.email };
+  return { id: `fb_${id.uid}`, name: publicName(id.name, id.email), demo: false, kind: 'account', email: id.email, authTime: id.authTime };
 }
 
 export function kindOf(user: User): UserKind {

@@ -34,10 +34,17 @@ function Filters({ params, set }: { params: URLSearchParams; set: (k: string, v:
         </select>
       </div>
       <div className="filter-group">
+        <label htmlFor="f-place" className="label quiet" style={{ display: 'block', marginBottom: 8 }}>Place or event</label>
+        <select id="f-place" className="select" value={params.get('place') ?? ''} onChange={(e) => set('place', e.target.value)}>
+          <option value="">All places</option>
+          {meta?.places.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      </div>
+      <div className="filter-group">
         <label htmlFor="f-zone" className="label quiet" style={{ display: 'block', marginBottom: 8 }}>Area</label>
-        <select id="f-zone" className="select" value={params.get('zone') ?? ''} onChange={(e) => set('zone', e.target.value)}>
-          <option value="">Whole campus</option>
-          {meta?.zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+        <select id="f-zone" className="select" value={params.get('zone') ?? ''} disabled={!params.get('place')} onChange={(e) => set('zone', e.target.value)}>
+          <option value="">{params.get('place') ? 'Whole place' : 'Choose a place first'}</option>
+          {meta?.places.find((p) => p.id === params.get('place'))?.areas.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
         </select>
       </div>
       <div className="filter-group"><h2 id="f-days" className="label quiet">Reported</h2>{radio('days', DAYS)}</div>
@@ -57,6 +64,7 @@ export function Discover() {
     const next = new URLSearchParams(params);
     if (v) next.set(k, v);
     else next.delete(k);
+    if (k === 'place') next.delete('zone'); // areas belong to a place
     setParams(next, { replace: true });
   };
 
@@ -79,7 +87,7 @@ export function Discover() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const activeCount = ['type', 'category', 'zone', 'days'].filter((k) => params.get(k)).length;
+  const activeCount = ['type', 'category', 'place', 'zone', 'days'].filter((k) => params.get(k)).length;
   const reports = data?.reports ?? [];
 
   return (

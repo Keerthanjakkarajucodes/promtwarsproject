@@ -3,7 +3,7 @@ import type { NewReportInput, TraceService } from './services.js';
 import type { Store } from './store/store.js';
 import type { User } from './domain/types.js';
 
-const DESK: User = { id: 'u_demo_desk', name: 'Campus Desk', demo: true };
+const DESK: User = PERSONAS.desk;
 const MEERA = PERSONAS.meera;
 const RAVI = PERSONAS.ravi;
 const AANYA = PERSONAS.aanya;
@@ -33,9 +33,39 @@ const ITEMS: SeedItem[] = [
   { user: MEERA, input: { type: 'lost', category: 'other', title: 'Steel water bottle with stickers', description: 'Milton steel bottle, 1 litre, covered with travel stickers. Lost near South Hostels.', zoneId: 'hostel-south', timeFrom: at(14), timeTo: at(12), attributes: { colour: 'silver', brand: 'Milton', material: 'steel', marks: ['travel stickers'] } } },
 ];
 
+/** Demo reports at the non-campus demo places (event and public space). Added even when older data exists. */
+const EXTRA_ITEMS: SeedItem[] = [
+  { user: DESK, input: { type: 'found', category: 'accessory', placeId: 'riverside-fest', heldAt: 'fest-help', title: 'Denim jacket with band patches', description: 'Light blue denim jacket with sewn-on band patches, found near the Main Stage barrier.', zoneId: 'fest-main-stage', timeFrom: at(20), timeTo: at(19), attributes: { colour: 'light blue', material: 'denim', marks: ['band patches'] }, privateAnswers: { look: 'Patch of a red guitar on the back', marks: 'Missing top button', packaging: 'Festival wristband in the pocket' } } },
+  { user: RAVI, input: { type: 'found', category: 'phone', placeId: 'riverside-fest', title: 'Phone in a black card-slot case', description: 'Smartphone in a black silicone case with a card slot, found on a Food Court bench.', zoneId: 'fest-food', exactLocation: 'Bench next to the dosa stall', timeFrom: at(9), timeTo: at(8.5), attributes: { colour: 'black', marks: ['card slot case'] }, privateAnswers: { case: 'Black silicone case with a metro card in the slot', wallpaper: 'A golden retriever on a beach', damage: 'Small crack top left of the screen' } } },
+  { user: MEERA, input: { type: 'lost', category: 'phone', placeId: 'riverside-fest', title: 'Black phone, lost at the food court', description: 'My phone in a black case with a card holder. Lost it while eating at the Food Court.', zoneId: 'fest-food', timeFrom: at(10), timeTo: at(8), attributes: { colour: 'black', marks: ['card holder case'] } } },
+  { user: AANYA, input: { type: 'found', category: 'other', placeId: 'lakeside-park', title: 'Red kids’ water bottle', description: 'Small red plastic water bottle with a cartoon sticker, found by the play area swings.', zoneId: 'park-play', timeFrom: at(5), timeTo: at(4), attributes: { colour: 'red', marks: ['cartoon sticker'] }, privateAnswers: { look: 'Sticker of a blue elephant', marks: 'Name label starting with K', packaging: 'Straw lid' } } },
+];
+
+async function seedExtras(store: Store, service: TraceService) {
+  const all = await store.list('reports', (r) => r.demo);
+  const created: Record<string, string> = {};
+  for (const item of EXTRA_ITEMS) {
+    if (all.some((r) => r.title === item.input.title)) continue;
+    const { report } = await service.createReport(item.user, item.input, { demo: true, skipMatching: true, createdAt: item.input.timeTo });
+    created[item.input.title] = report.id;
+  }
+  // The "uncertain claim" path: a strong-looking AI lead, but the claimant's answers don't fit and the finder declines.
+  const lostId = created['Black phone, lost at the food court'];
+  if (lostId) {
+    const lost = (await store.get('reports', lostId))!;
+    const [m] = await service.runMatching(lost);
+    if (m) {
+      const v = await service.claim(MEERA, m.id);
+      await service.answer(MEERA, v.id, { case: 'Black case with a card holder', wallpaper: 'Mountains at sunrise', damage: "I don't know" });
+      await service.decide(RAVI, v.id, 'decline');
+    }
+  }
+}
+
 export async function seedIfEmpty(store: Store, service: TraceService) {
   const existing = await store.list('reports');
   if (existing.length > 0) {
+    await seedExtras(store, service);
     // Rebuild hints for already-seeded data (e.g. Firestore after a restart).
     for (const r of existing.filter((x) => x.demo)) {
       const item = ITEMS.find((i) => i.hintKey && i.input.title === r.title);
@@ -50,5 +80,6 @@ export async function seedIfEmpty(store: Store, service: TraceService) {
   }
   const lostAirpods = (await store.list('reports', (r) => r.demo && r.title === 'AirPods Pro with green case'))[0];
   if (lostAirpods) await service.runMatching(lostAirpods);
+  await seedExtras(store, service);
   return true;
 }

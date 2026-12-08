@@ -15,7 +15,7 @@ const ACCOUNTS: Record<string, { uid: string; email: string; name: string }> = {
 const verifier: IdTokenVerifier = async (t) => ACCOUNTS[t.split('.')[1]] ?? null;
 const as = (who: string) => `Bearer h.${who}.sig`;
 
-const foundCalc = { type: 'found', category: 'electronics', title: 'Casio calculator', description: 'Grey Casio scientific calculator with a cover', zoneId: 'academic-a', exactLocation: 'Room 204, back row', timeFrom: iso(3), timeTo: iso(2), image: { mime: 'image/png', data: PIXEL }, privateAnswers: { marks: 'initials R.K. scratched on the back', case: 'green slide cover' } };
+const foundCalc = { type: 'found', category: 'electronics', title: 'Casio calculator', description: 'Grey Casio scientific calculator with a cover', placeId: 'northfield-campus', zoneId: 'academic-a', exactLocation: 'Room 204, back row', timeFrom: iso(3), timeTo: iso(2), image: { mime: 'image/png', data: PIXEL }, privateAnswers: { marks: 'initials R.K. scratched on the back', case: 'green slide cover' } };
 
 describe('"This is mine" on a found report', () => {
   let app: ReturnType<typeof createApp>['app'];
@@ -43,7 +43,7 @@ describe('"This is mine" on a found report', () => {
   });
 
   it('refuses claims on lost reports, own reports, guests and demo/real mixing', async () => {
-    const lost = await request(app).post('/api/reports').set('Authorization', as('owner')).send({ type: 'lost', category: 'bag', title: 'Red tote bag', description: 'Red canvas tote with books inside', zoneId: 'library', timeFrom: iso(5), timeTo: iso(4) });
+    const lost = await request(app).post('/api/reports').set('Authorization', as('owner')).send({ type: 'lost', category: 'bag', title: 'Red tote bag', description: 'Red canvas tote with books inside', placeId: 'northfield-campus', zoneId: 'library', timeFrom: iso(5), timeTo: iso(4) });
     expect((await request(app).post(`/api/reports/${lost.body.report.id}/claim`).set('Authorization', as('other'))).body.error.code).toBe('not_claimable');
     expect((await request(app).post(`/api/reports/${foundId}/claim`).set('Authorization', as('finder'))).status).toBe(403);
     expect((await request(app).post(`/api/reports/${foundId}/claim`)).status).toBe(401);
@@ -78,10 +78,12 @@ describe('"This is mine" on a found report', () => {
 
     expect((await request(app).post(`/api/verifications/${vid}/decision`).set('Authorization', as('finder')).send({ decision: 'approve' })).status).toBe(200);
     const matchId = verification.matchId as string;
-    expect((await request(app).post(`/api/matches/${matchId}/handoff`).set('Authorization', as('owner')).send({ zoneId: 'library', time: iso(-2) })).status).toBe(200);
+    expect((await request(app).post(`/api/matches/${matchId}/handoff`).set('Authorization', as('owner')).send({ placeId: 'northfield-campus', zoneId: 'library', time: iso(-2) })).status).toBe(200);
+    await request(app).post(`/api/matches/${matchId}/handoff/agree`).set('Authorization', as('finder'));
+    const { code } = (await request(app).post(`/api/matches/${matchId}/code`).set('Authorization', as('owner'))).body;
     await request(app).post(`/api/matches/${matchId}/confirm`).set('Authorization', as('owner'));
     expect((await request(app).get(`/api/reports/${foundId}`)).body.report.status).toBe('handoff_arranged');
-    const done = await request(app).post(`/api/matches/${matchId}/confirm`).set('Authorization', as('finder'));
+    const done = await request(app).post(`/api/matches/${matchId}/code/verify`).set('Authorization', as('finder')).send({ code });
     expect(done.body.match.status).toBe('recovered');
     expect((await request(app).get(`/api/reports/${foundId}`)).body.report.status).toBe('recovered');
     expect((await request(app).post(`/api/reports/${foundId}/claim`).set('Authorization', as('other'))).status).toBe(409);
@@ -98,7 +100,7 @@ describe('"This is mine" on a found report', () => {
   });
 
   it('links an existing lost report of the same category instead of creating a new one', async () => {
-    const lost = await request(app).post('/api/reports').set('Authorization', as('owner')).send({ type: 'lost', category: 'electronics', title: 'Scientific calculator', description: 'Grey Casio calculator, green cover', zoneId: 'academic-b', timeFrom: iso(30), timeTo: iso(29) });
+    const lost = await request(app).post('/api/reports').set('Authorization', as('owner')).send({ type: 'lost', category: 'electronics', title: 'Scientific calculator', description: 'Grey Casio calculator, green cover', placeId: 'northfield-campus', zoneId: 'academic-b', timeFrom: iso(30), timeTo: iso(29) });
     const res = await request(app).post(`/api/reports/${foundId}/claim`).set('Authorization', as('owner'));
     const match = (await request(app).get(`/api/matches/${res.body.verification.matchId}`).set('Authorization', as('owner'))).body.match;
     expect(match.lostId).toBe(lost.body.report.id);

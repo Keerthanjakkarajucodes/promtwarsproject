@@ -8,6 +8,7 @@ import { api, ApiError, type ImagePayload } from '../lib/api';
 import { useApp } from '../lib/app-context';
 import { CATEGORY_LABEL, toLocalInput } from '../lib/format';
 import { compressImage, validateImageFile } from '../lib/image';
+import { PLACE_TYPE_LABEL, usePlaceChoice } from '../lib/place';
 import type { Attributes, Category, ReportType } from '../lib/types';
 import { NotFound } from './Misc';
 
@@ -19,7 +20,9 @@ interface Draft {
   timeFrom: string;
   timeTo: string;
   unsure: boolean;
+  placeId: string;
   zoneId: string;
+  heldAt: string;
   exactLocation: string;
   privateAnswers: Record<string, string>;
 }
@@ -29,7 +32,7 @@ const STEPS = ['What', 'When & where', 'Review'];
 function emptyDraft(): Draft {
   const now = new Date();
   const before = new Date(now.getTime() - 2 * 3_600_000);
-  return { category: '', title: '', description: '', timeFrom: toLocalInput(before), timeTo: toLocalInput(now), unsure: false, zoneId: '', exactLocation: '', privateAnswers: {} };
+  return { category: '', title: '', description: '', timeFrom: toLocalInput(before), timeTo: toLocalInput(now), unsure: false, placeId: localStorage.getItem('trace.place') ?? '', zoneId: '', heldAt: '', exactLocation: '', privateAnswers: {} };
 }
 
 function Field({ id, label, helper, error, children, optional }: { id: string; label: string; helper?: string; error?: string; children: React.ReactNode; optional?: boolean }) {
@@ -81,11 +84,11 @@ function ReportFormInner({ type }: { type: ReportType }) {
     let cancelled = false;
     api.report(fromId).then(({ report }) => {
       if (cancelled || report.type !== 'lost') return;
-      setDraft((d) => ({ ...d, category: d.category || report.category, title: d.title || report.title, zoneId: d.zoneId || report.zoneId }));
+      setDraft((d) => ({ ...d, category: d.category || report.category, title: d.title || report.title, placeId: report.placeId ?? meta?.zones.find((z) => z.id === report.zoneId)?.placeId ?? d.placeId, zoneId: d.zoneId || report.zoneId }));
       setPrefilledFrom(report.code);
     }).catch(() => undefined);
     return () => { cancelled = true; };
-  }, [fromId]);
+  }, [fromId, meta]);
 
   useEffect(() => { sessionStorage.setItem(draftKey, JSON.stringify(draft)); }, [draft, draftKey]);
   useEffect(() => {
@@ -94,6 +97,8 @@ function ReportFormInner({ type }: { type: ReportType }) {
   }, []);
   useEffect(() => { headingRef.current?.focus(); }, [step]);
 
+  const [, setPlaceChoice] = usePlaceChoice();
+  const place = meta?.places.find((p) => p.id === draft.placeId);
   const questions = useMemo(() => (draft.category && meta ? meta.questions[draft.category] : []), [draft.category, meta]);
   const up = <K extends keyof Draft>(k: K, v: Draft[K]) => {
     setDraft((d) => ({ ...d, [k]: v }));
@@ -125,6 +130,7 @@ function ReportFormInner({ type }: { type: ReportType }) {
       if (draft.description.trim().length < 10) e.description = 'Describe it in a sentence or two (at least 10 characters).';
     }
     if (s === 1) {
+      if (!draft.placeId) e.placeId = 'Choose the place or event first.';
       if (!draft.zoneId) e.zoneId = 'Choose the closest area.';
       if (!draft.unsure) {
         if (!draft.timeFrom) e.timeFrom = 'Add a start time.';
@@ -184,7 +190,7 @@ function ReportFormInner({ type }: { type: ReportType }) {
     try {
       const cleanAttrs = attrs ? { ...attrs, marks: (attrs.marks ?? []).filter(Boolean) } : undefined;
       const res = await api.createReport({
-        type, category: draft.category, title: draft.title.trim(), description: draft.description.trim(), zoneId: draft.zoneId,
+        type, category: draft.category, title: draft.title.trim(), description: draft.description.trim(), placeId: draft.placeId, zoneId: draft.zoneId, heldAt: isFound && draft.heldAt ? draft.heldAt : undefined,
         exactLocation: draft.exactLocation.trim() || undefined, ...times(), image: image?.payload,
         privateAnswers: isFound ? Object.fromEntries(Object.entries(draft.privateAnswers).filter(([, v]) => v.trim())) : undefined,
         attributes: cleanAttrs && Object.values(cleanAttrs).some((v) => (Array.isArray(v) ? v.length : v)) ? Object.fromEntries(Object.entries(cleanAttrs).filter(([, v]) => v !== undefined && v !== '')) : undefined,
@@ -296,12 +302,30 @@ function ReportFormInner({ type }: { type: ReportType }) {
                 </div>
                 <button type="button" className="switch" role="switch" aria-checked={draft.unsure} onClick={() => up('unsure', !draft.unsure)}><span className="track" aria-hidden="true" />I’m not sure of the time; use the whole day</button>
 
-                <Field id={`${uid}-zoneId`} label="Approximate area" helper="Shown publicly. Pick the closest one." error={errors.zoneId}>
-                  <select id={`${uid}-zoneId`} className="select" value={draft.zoneId} onChange={(e) => up('zoneId', e.target.value)} aria-invalid={Boolean(errors.zoneId)} aria-describedby={errors.zoneId ? `${uid}-zoneId-err` : `${uid}-zoneId-help`}>
-                    <option value="">Choose an area</option>
-                    {meta?.zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+                <Field id={`${uid}-placeId`} label="Place or event" helper="Where did this happen? TRACE doesn’t guess your location." error={errors.placeId}>
+                  <select id={`${uid}-placeId`} className="select" value={draft.placeId} onChange={(e) => { const v = e.target.value; setDraft((d) => ({ ...d, placeId: v, zoneId: '', heldAt: '' })); setErrors((x) => ({ ...x, placeId: undefined })); if (v) setPlaceChoice(v); }} aria-invalid={Boolean(errors.placeId)} aria-describedby={errors.placeId ? `${uid}-placeId-err` : `${uid}-placeId-help`}>
+                    <option value="">Choose a place or event</option>
+                    {meta?.places.map((p) => <option key={p.id} value={p.id}>{p.name} · {PLACE_TYPE_LABEL[p.type]}</option>)}
                   </select>
                 </Field>
+                <Field id={`${uid}-zoneId`} label="Approximate area" helper={place ? `Areas configured for ${place.name}. Shown publicly.` : 'Choose a place first.'} error={errors.zoneId}>
+                  <select id={`${uid}-zoneId`} className="select" value={draft.zoneId} disabled={!place} onChange={(e) => up('zoneId', e.target.value)} aria-invalid={Boolean(errors.zoneId)} aria-describedby={errors.zoneId ? `${uid}-zoneId-err` : `${uid}-zoneId-help`}>
+                    <option value="">{place ? 'Choose an area' : 'Choose a place first'}</option>
+                    {place?.areas.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+                  </select>
+                </Field>
+                {isFound && place && (
+                  <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
+                    <legend className="field-label" style={{ marginBottom: 8 }}>Where is the item now?</legend>
+                    <div className="radio-cards">
+                      <label className="radio-card"><input type="radio" name={`${uid}-held`} checked={!draft.heldAt} onChange={() => up('heldAt', '')} />I’m keeping it safe for now</label>
+                      {place.handoffPoints.filter((h) => h.kind === 'desk' && h.staffed).map((h) => (
+                        <label key={h.id} className="radio-card"><input type="radio" name={`${uid}-held`} checked={draft.heldAt === h.id} onChange={() => up('heldAt', h.id)} />I handed it to {h.name}</label>
+                      ))}
+                    </div>
+                    {!place.handoffPoints.some((h) => h.kind === 'desk' && h.staffed) && <p className="body-sm quiet" style={{ marginTop: 8 }}>This place has no staffed lost-and-found desk, so keep it safe until a verified owner is approved.</p>}
+                  </fieldset>
+                )}
                 <Field id={`${uid}-exact`} label="Exact spot" optional helper="Private. Only you and the matched person’s handover planning use it, never public.">
                   <input id={`${uid}-exact`} className="input" maxLength={120} placeholder="e.g. 2nd floor reading room, table 12" value={draft.exactLocation} onChange={(e) => up('exactLocation', e.target.value)} aria-describedby={`${uid}-exact-help`} />
                 </Field>
@@ -352,7 +376,9 @@ function ReportFormInner({ type }: { type: ReportType }) {
                 )}
                 <dl className="dl">
                   <dt>Category</dt><dd>{draft.category && CATEGORY_LABEL[draft.category]}</dd>
+                  <dt>Place</dt><dd>{place?.name}</dd>
                   <dt>Area</dt><dd>{zoneName}</dd>
+                  {isFound && <><dt>Item is with</dt><dd>{draft.heldAt ? place?.handoffPoints.find((h) => h.id === draft.heldAt)?.name : 'You, for now'}</dd></>}
                   <dt>When</dt><dd>{draft.unsure ? 'Sometime that day' : `${new Date(draft.timeFrom).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} to ${new Date(draft.timeTo).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}`}</dd>
                   {isFound && <><dt>Private details</dt><dd>{Object.values(draft.privateAnswers).filter((v) => v.trim()).length} answered, hidden from everyone</dd></>}
                 </dl>

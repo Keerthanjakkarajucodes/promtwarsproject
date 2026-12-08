@@ -10,16 +10,19 @@ import { authMiddleware, firebaseVerifier, issueToken, kindOf, newGuest, PERSONA
 import { answerChat, ChatSchema, geminiChat, type ChatAi } from './help/chat.js';
 import { CATEGORIES, type Report, type User } from './domain/types.js';
 import { TEMPLATES } from './domain/verification.js';
-import { HANDOVER_ZONES, ZONES } from './domain/zones.js';
+import { PLACES, placeOf, ZONES } from './domain/zones.js';
 import { keywords } from './domain/scoring.js';
 import { DEMO_HINTS } from './seed.js';
 import { TraceService } from './services.js';
 import type { Store } from './store/store.js';
 import { HttpError } from './util.js';
-import { AnswersSchema, DecisionSchema, HandoffSchema, IntakeSchema, NewReportSchema, SearchSchema, SessionSchema } from './validation.js';
+import { AnswersSchema, DecisionSchema, HandoffSchema, IntakeSchema, NewReportSchema, SearchSchema, SessionSchema, TokenSchema } from './validation.js';
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
-const h = (fn: Handler) => (req: Request, res: Response, next: NextFunction) => fn(req, res).then((body) => res.json(body)).catch(next);
+/** Fields that must never leave the server, whatever route returns the object. */
+const SERVER_ONLY = new Set(['tokenHash']);
+const h = (fn: Handler) => (req: Request, res: Response, next: NextFunction) =>
+  fn(req, res).then((body) => res.type('application/json').send(JSON.stringify(body, (k, v) => (SERVER_ONLY.has(k) ? undefined : v)))).catch(next);
 
 export interface AppOptions {
   /** Verifies Firebase ID tokens. Defaults to Firebase Admin; tests inject a fake. */
@@ -46,8 +49,9 @@ export function createApp(store: Store, options: AppOptions = {}) {
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(cors({ origin: config.corsOrigins }));
   app.use(express.json({ limit: '1mb' }));
-  app.use('/api', rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false }));
+  app.use('/api', rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: true, legacyHeaders: false, message: { error: { code: 'rate_limited', message: 'Too many requests. Please wait a minute.' } } }));
   const writeLimit = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, message: { error: { code: 'rate_limited', message: 'Too many requests. Please wait a minute.' } } });
+  const codeLimit = rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: true, legacyHeaders: false, message: { error: { code: 'rate_limited', message: 'Too many attempts. Please wait a minute.' } } });
   const chatLimit = rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: true, legacyHeaders: false, message: { error: { code: 'rate_limited', message: 'You’re sending messages quickly. Please wait a minute and try again.' } } });
   app.use(authMiddleware(options.verifyIdToken ?? firebaseVerifier));
 
@@ -77,8 +81,9 @@ export function createApp(store: Store, options: AppOptions = {}) {
 
   app.get('/api/meta', h(async () => ({
     categories: CATEGORIES,
-    zones: ZONES.map(({ id, name }) => ({ id, name })),
-    handoverZones: HANDOVER_ZONES,
+    places: PLACES.map(({ deskStaff: _staff, areas, ...p }) => ({ ...p, areas: areas.map(({ id, name }) => ({ id, name })) })),
+    zones: ZONES.map(({ id, name, placeId }) => ({ id, name, placeId })),
+    handoverZones: [],
     questions: TEMPLATES,
     ai: aiEnabled(),
   })));
@@ -90,7 +95,7 @@ export function createApp(store: Store, options: AppOptions = {}) {
     const words = q.q ? [...keywords(q.q)] : [];
     const list = await store.list('reports', (r) =>
       r.status !== 'closed' && !r.claimOnly &&
-      (!q.type || r.type === q.type) && (!q.category || r.category === q.category) && (!q.zone || r.zoneId === q.zone) &&
+      (!q.place || placeOf(r) === q.place) && (!q.type || r.type === q.type) && (!q.category || r.category === q.category) && (!q.zone || r.zoneId === q.zone) &&
       Date.parse(r.createdAt) >= since &&
       (words.length === 0 || words.every((w) => `${r.title} ${r.description} ${r.attributes.colour ?? ''} ${r.attributes.brand ?? ''} ${(r.attributes.marks ?? []).join(' ')}`.toLowerCase().includes(w))));
     return { reports: list.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((r) => publicReport(r, req.user)) };
@@ -178,7 +183,22 @@ export function createApp(store: Store, options: AppOptions = {}) {
   }));
   app.post('/api/matches/:id/handoff', writeLimit, h(async (req) => {
     const body = HandoffSchema.parse(req.body);
-    return { match: await service.arrangeHandoff(requireWriter(req), String(req.params.id), body.zoneId, body.time, body.note) };
+    return { match: await service.arrangeHandoff(requireWriter(req), String(req.params.id), body.zoneId, body.time, body.note, body.method) };
+  }));
+  app.post('/api/matches/:id/handoff/agree', writeLimit, h(async (req) => ({ match: await service.agreeHandoff(requireWriter(req), String(req.params.id)) })));
+  // One-time recovery codes: issued once to the owner, verified by the finder or desk. Strictly rate limited.
+  app.post('/api/matches/:id/code', codeLimit, h(async (req) => service.issueRecoveryCode(requireWriter(req), String(req.params.id))));
+  app.post('/api/matches/:id/code/verify', codeLimit, h(async (req) => {
+    const { code } = TokenSchema.parse(req.body);
+    return { match: await service.verifyRecoveryCode(requireWriter(req), String(req.params.id), code) };
+  }));
+  app.post('/api/matches/:id/code/reissue', codeLimit, h(async (req) => ({ match: await service.requestReissue(requireWriter(req), String(req.params.id)) })));
+  app.post('/api/matches/:id/code/reissue/approve', codeLimit, h(async (req) => ({ match: await service.approveReissue(requireWriter(req), String(req.params.id)) })));
+  app.get('/api/desk', h(async (req) => ({ handovers: await service.deskQueue(requireWriter(req)) })));
+  app.post('/api/desk/verify', codeLimit, h(async (req) => {
+    const { code } = TokenSchema.parse(req.body);
+    const m = await service.deskVerify(requireWriter(req), code);
+    return { matchId: m.id, status: m.status };
   }));
   app.post('/api/matches/:id/confirm', writeLimit, h(async (req) => ({ match: await service.confirmHandoff(requireWriter(req), String(req.params.id)) })));
   app.get('/api/matches/:id', h(async (req) => {

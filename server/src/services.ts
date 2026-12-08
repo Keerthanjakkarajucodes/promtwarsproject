@@ -6,7 +6,10 @@ import type {
   AgentEvent, AgentName, Attributes, Category, Match, Notification, NotificationType, PrivateDetails, Report, ReportStatus, ReportType, User, Verification,
 } from './domain/types.js';
 import { looksLikeSecret, summarise, TEMPLATES } from './domain/verification.js';
-import { HANDOVER_ZONES, zoneById } from './domain/zones.js';
+import crypto from 'node:crypto';
+import { kindOf as kindOfUser } from './auth.js';
+import { config } from './config.js';
+import { handoffPoint, PLACES, placeOf } from './domain/zones.js';
 import type { Store } from './store/store.js';
 import { caseCode, HttpError, newId, now } from './util.js';
 
@@ -15,7 +18,9 @@ export interface NewReportInput {
   category: Category;
   title: string;
   description: string;
+  placeId?: string;
   zoneId: string;
+  heldAt?: string;
   exactLocation?: string;
   timeFrom: string;
   timeTo: string;
@@ -25,6 +30,14 @@ export interface NewReportInput {
 }
 
 const ACTIVE_MATCH: Match['status'][] = ['suggested', 'verifying', 'approved', 'handoff'];
+const MAX_CODE_ATTEMPTS = 5;
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+/** 10 characters from a 31-symbol alphabet (~49 bits), shown as XXXXX-XXXXX. */
+export function newRecoveryCode(): string {
+  const chars = Array.from({ length: 10 }, () => CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)]).join('');
+  return `${chars.slice(0, 5)}-${chars.slice(5)}`;
+}
+export const normaliseCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 export class TraceService {
   constructor(private store: Store) {}
@@ -90,7 +103,7 @@ export class TraceService {
 
     const report: Report = {
       id, code: caseCode(), type: input.type, category: input.category, title: input.title.trim(), description: input.description.trim(),
-      zoneId: input.zoneId, timeFrom: input.timeFrom, timeTo: input.timeTo, imageId, attributes, attributesSource,
+      placeId: input.placeId ?? placeOf({ zoneId: input.zoneId }), zoneId: input.zoneId, heldAt: input.type === 'found' ? input.heldAt : undefined, timeFrom: input.timeFrom, timeTo: input.timeTo, imageId, attributes, attributesSource,
       status: 'open', ownerId: user.id, ownerName: user.name, demo: Boolean(opts.demo), createdAt: ts, updatedAt: ts,
     };
     await this.store.put('reports', report);
@@ -310,43 +323,183 @@ export class TraceService {
   }
 
   // ---------- recovery ----------
-  async arrangeHandoff(user: User, matchId: string, zoneId: string, time: string, note?: string) {
+  /** Proposes (or changes) the handoff. The other person must agree before a recovery code can exist. */
+  async arrangeHandoff(user: User, matchId: string, pointId: string, time: string, note?: string, method?: 'desk' | 'meet') {
     const m = await this.getMatch(matchId);
     if (m.ownerId !== user.id && m.finderId !== user.id) throw new HttpError(403, 'Not part of this match.', 'forbidden');
     if (m.status !== 'approved' && m.status !== 'handoff') throw new HttpError(409, 'The finder must approve the claim first.', 'conflict');
-    if (!HANDOVER_ZONES.includes(zoneId)) throw new HttpError(400, 'Choose one of the public handover points.', 'invalid_zone');
+    if (m.handoff?.tokenUsedAt) throw new HttpError(409, 'The handover was already verified.', 'conflict');
+    const found = await this.getReport(m.foundId);
+    const placeId = placeOf(found);
+    const point = handoffPoint(placeId, pointId);
+    if (!point) throw new HttpError(400, 'Choose one of this place’s handoff points.', 'invalid_zone');
+    const chosen: 'desk' | 'meet' = point.kind === 'desk' && point.staffed ? (method ?? 'desk') : 'meet';
+    if (method === 'desk' && !(point.kind === 'desk' && point.staffed)) throw new HttpError(400, 'That point has no staffed desk. Choose a desk, or meet at a public point.', 'invalid_zone');
+    if (found.heldAt && pointId !== found.heldAt) throw new HttpError(400, 'This item is already held at a desk, so the handover happens there.', 'invalid_zone');
     m.status = 'handoff';
-    m.handoff = { zoneId, time, note: note?.trim() || undefined, confirmedBy: [] };
+    m.handoff = { zoneId: pointId, method: chosen, time, note: note?.trim() || undefined, confirmedBy: [], agreedBy: [user.id] };
     m.updatedAt = now();
     await this.store.put('matches', m);
     await this.setStatus(m.lostId, 'handoff_arranged');
     await this.setStatus(m.foundId, 'handoff_arranged');
     const other = user.id === m.ownerId ? m.finderId : m.ownerId;
-    await this.log([m.lostId, m.foundId], 'coordinator', `Handover arranged at ${zoneById(zoneId)?.name}.`);
-    await this.notify(other, 'handoff', 'Handover arranged', `Meet at ${zoneById(zoneId)?.name}. Confirm in TRACE once the item is handed over.`, `/inbox?match=${m.id}`);
+    await this.log([m.lostId, m.foundId], 'coordinator', `Proposed a handover at ${point.name}${chosen === 'desk' ? ' (staffed desk)' : ' (public meeting point)'}. Waiting for the other person to agree.`);
+    await this.notify(other, 'handoff', 'Handover proposed', `${point.name}. Agree in TRACE, or suggest another point.`, `/inbox?match=${m.id}`);
     return m;
   }
 
+  async agreeHandoff(user: User, matchId: string) {
+    const m = await this.getMatch(matchId);
+    if (m.ownerId !== user.id && m.finderId !== user.id) throw new HttpError(403, 'Not part of this match.', 'forbidden');
+    if (m.status !== 'handoff' || !m.handoff) throw new HttpError(409, 'No handover has been proposed yet.', 'conflict');
+    const agreed = new Set(m.handoff.agreedBy ?? []);
+    agreed.add(user.id);
+    m.handoff.agreedBy = [...agreed];
+    if (this.handoffAgreed(m) && !m.handoff.tokenHash && !m.handoff.tokenUsedAt) m.handoff.tokenIssuable = true;
+    m.updatedAt = now();
+    await this.store.put('matches', m);
+    if (this.handoffAgreed(m)) {
+      await this.log([m.lostId, m.foundId], 'coordinator', 'Both people agreed the handover. The owner can now get a one-time recovery code.');
+      await this.notify(m.ownerId, 'handoff', 'Handover agreed', 'Open your Match Inbox to get your one-time recovery code. Show it at the handover.', `/inbox?match=${m.id}`);
+    }
+    return m;
+  }
+
+  handoffAgreed(m: Match): boolean {
+    const a = m.handoff?.agreedBy;
+    return Boolean(m.handoff) && (!a || (a.includes(m.ownerId) && a.includes(m.finderId)));
+  }
+
+  private tokenHash(matchId: string, code: string) {
+    return crypto.createHmac('sha256', config.sessionSecret).update(`${matchId}:${normaliseCode(code)}`).digest('hex');
+  }
+
+  /** Generates the owner's one-time recovery code. Returned once, stored only as a hash. */
+  async issueRecoveryCode(user: User, matchId: string) {
+    const m = await this.getMatch(matchId);
+    if (m.ownerId !== user.id) throw new HttpError(403, 'Only the owner receives the recovery code.', 'forbidden');
+    if (m.status !== 'handoff' || !m.handoff || !this.handoffAgreed(m)) throw new HttpError(409, 'A code is available only after the claim is approved and both people agree the handover.', 'conflict');
+    if (m.handoff.tokenUsedAt) throw new HttpError(409, 'The recovery code was already used.', 'conflict');
+    // Older handovers (before codes existed) may never have had a code: allow one.
+    if (!m.handoff.tokenIssuable && m.handoff.tokenIssuedAt) throw new HttpError(409, 'Your code was already shown once. If you lost it, request a new one; the finder must approve.', 'already_issued');
+    const code = newRecoveryCode();
+    const handoffAt = Date.parse(m.handoff.time);
+    const expires = Math.max(Number.isNaN(handoffAt) ? 0 : handoffAt + 12 * 3_600_000, Date.now() + 2 * 3_600_000);
+    Object.assign(m.handoff, { tokenHash: this.tokenHash(m.id, code), tokenExpiresAt: new Date(Math.min(expires, Date.now() + 72 * 3_600_000)).toISOString(), tokenAttempts: 0, tokenIssuable: false, tokenIssuedAt: now(), reissueRequested: false });
+    m.updatedAt = now();
+    await this.store.put('matches', m);
+    await this.log([m.lostId, m.foundId], 'coordinator', 'Issued a one-time recovery code to the owner (stored only as a hash).');
+    return { code, expiresAt: m.handoff.tokenExpiresAt! };
+  }
+
+  /** Checks a recovery code for one match. Used by the finder, or a staffed desk for desk handovers. */
+  private async checkCode(m: Match, code: string, by: 'finder' | 'desk') {
+    const h = m.handoff;
+    if (m.status !== 'handoff' || !h || !h.tokenHash) throw new HttpError(409, 'No recovery code has been issued for this handover yet.', 'no_code');
+    if (h.tokenUsedAt) throw new HttpError(409, 'This code was already used.', 'code_used');
+    if ((h.tokenAttempts ?? 0) >= MAX_CODE_ATTEMPTS) throw new HttpError(423, 'Too many wrong codes. The owner must request a new code.', 'code_locked');
+    if (h.tokenExpiresAt && Date.parse(h.tokenExpiresAt) < Date.now()) throw new HttpError(410, 'This code has expired. The owner can request a new one.', 'code_expired');
+    const a = Buffer.from(this.tokenHash(m.id, code));
+    const b = Buffer.from(h.tokenHash);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      h.tokenAttempts = (h.tokenAttempts ?? 0) + 1;
+      await this.store.put('matches', m);
+      const left = MAX_CODE_ATTEMPTS - h.tokenAttempts;
+      throw new HttpError(400, left > 0 ? `That code doesn’t match. ${left} attempt${left === 1 ? '' : 's'} left.` : 'Too many wrong codes. The owner must request a new code.', 'code_mismatch');
+    }
+    h.tokenUsedAt = now();
+    h.verifiedBy = by;
+    if (!h.confirmedBy.includes(m.finderId)) h.confirmedBy.push(m.finderId);
+    await this.log([m.lostId, m.foundId], 'coordinator', `Recovery code verified by the ${by === 'desk' ? 'lost-and-found desk' : 'finder'}. The code confirms the agreed handover, not ownership.`);
+    return this.finishIfBothConfirmed(m);
+  }
+
+  async verifyRecoveryCode(user: User, matchId: string, code: string) {
+    const m = await this.getMatch(matchId);
+    if (m.finderId !== user.id) throw new HttpError(403, 'Only the finder or the desk can verify a recovery code.', 'forbidden');
+    return this.checkCode(m, code, 'finder');
+  }
+
+  /** Desk staff configured for a place verify codes for desk handovers there. */
+  async deskVerify(user: User, code: string) {
+    const places = PLACES.filter((p) => p.deskStaff?.includes(user.id)).map((p) => p.id);
+    if (!places.length) throw new HttpError(403, 'Only authorised desk staff can do this.', 'forbidden');
+    const candidates = [];
+    for (const m of await this.store.list('matches', (x) => x.status === 'handoff' && x.handoff?.method === 'desk' && Boolean(x.handoff?.tokenHash) && !x.handoff?.tokenUsedAt)) {
+      const found = await this.store.get('reports', m.foundId);
+      if (found && places.includes(placeOf(found))) candidates.push(m);
+    }
+    const hit = candidates.find((m) => m.handoff!.tokenHash === this.tokenHash(m.id, code));
+    if (!hit) throw new HttpError(400, 'No desk handover matches that code.', 'code_mismatch');
+    return this.checkCode(hit, code, 'desk');
+  }
+
+  async deskQueue(user: User) {
+    const places = PLACES.filter((p) => p.deskStaff?.includes(user.id)).map((p) => p.id);
+    if (!places.length) throw new HttpError(403, 'Only authorised desk staff can do this.', 'forbidden');
+    const out = [];
+    for (const m of await this.store.list('matches', (x) => x.handoff?.method === 'desk' && (x.status === 'handoff' || x.status === 'recovered'))) {
+      const found = await this.store.get('reports', m.foundId);
+      if (!found || !places.includes(placeOf(found))) continue;
+      out.push({ matchId: m.id, code: found.code, title: found.title, point: handoffPoint(placeOf(found), m.handoff!.zoneId)?.name, time: m.handoff!.time, status: m.status, codeIssued: Boolean(m.handoff!.tokenHash), verified: Boolean(m.handoff!.tokenUsedAt) });
+    }
+    return out.sort((a, b) => a.time.localeCompare(b.time));
+  }
+
+  /** Lost or expired code: the owner re-authenticates, then a human (finder or desk) approves a new code. */
+  async requestReissue(user: User, matchId: string) {
+    const m = await this.getMatch(matchId);
+    if (m.ownerId !== user.id) throw new HttpError(403, 'Only the owner can request a new code.', 'forbidden');
+    if (kindOfUser(user) === 'account' && (!user.authTime || Date.now() / 1000 - user.authTime > 600)) throw new HttpError(401, 'For your security, sign in again, then request a new code.', 'reauth_required');
+    if (m.status !== 'handoff' || !m.handoff?.tokenHash || m.handoff.tokenUsedAt) throw new HttpError(409, 'There is no active code to replace.', 'conflict');
+    m.handoff.reissueRequested = true;
+    m.updatedAt = now();
+    await this.store.put('matches', m);
+    await this.log([m.lostId, m.foundId], 'coordinator', 'The owner asked for a new recovery code. Waiting for the finder to approve.');
+    await this.notify(m.finderId, 'handoff', 'The owner needs a new recovery code', 'Approve it only if you still want to hand over to this person.', `/inbox?match=${m.id}`);
+    return m;
+  }
+
+  async approveReissue(user: User, matchId: string) {
+    const m = await this.getMatch(matchId);
+    if (m.finderId !== user.id) throw new HttpError(403, 'Only the finder can approve a new code.', 'forbidden');
+    if (!m.handoff?.reissueRequested) throw new HttpError(409, 'No new code was requested.', 'conflict');
+    Object.assign(m.handoff, { reissueRequested: false, tokenIssuable: true, tokenHash: undefined, tokenExpiresAt: undefined, tokenAttempts: 0 });
+    m.updatedAt = now();
+    await this.store.put('matches', m);
+    await this.log([m.lostId, m.foundId], 'coordinator', 'Finder approved a new recovery code. The old code no longer works.');
+    await this.notify(m.ownerId, 'handoff', 'You can get a new recovery code', 'Open your Match Inbox to show the new code.', `/inbox?match=${m.id}`);
+    return m;
+  }
+
+  /** The owner confirms they got the item back. The finder's side is confirmed by verifying the code. */
   async confirmHandoff(user: User, matchId: string) {
     const m = await this.getMatch(matchId);
     if (m.ownerId !== user.id && m.finderId !== user.id) throw new HttpError(403, 'Not part of this match.', 'forbidden');
-    if (m.status !== 'handoff' || !m.handoff) throw new HttpError(409, 'Arrange a handover first.', 'conflict');
+    if (m.status !== 'handoff' || !m.handoff || !this.handoffAgreed(m)) throw new HttpError(409, 'Agree a handover first.', 'conflict');
+    if (user.id === m.finderId && !m.handoff.tokenUsedAt) throw new HttpError(409, 'Verify the owner’s recovery code first.', 'code_required');
     if (!m.handoff.confirmedBy.includes(user.id)) m.handoff.confirmedBy.push(user.id);
-    const both = m.handoff.confirmedBy.includes(m.ownerId) && m.handoff.confirmedBy.includes(m.finderId);
+    if (user.id === m.ownerId) await this.log([m.lostId, m.foundId], 'coordinator', 'The owner confirmed they got the item back.');
+    return this.finishIfBothConfirmed(m);
+  }
+
+  private async finishIfBothConfirmed(m: Match) {
+    const h = m.handoff!;
+    const both = Boolean(h.tokenUsedAt) && h.confirmedBy.includes(m.ownerId) && h.confirmedBy.includes(m.finderId);
     if (both) m.status = 'recovered';
     m.updatedAt = now();
     await this.store.put('matches', m);
     if (both) {
       for (const id of [m.lostId, m.foundId]) await this.setStatus(id, 'recovered');
-      await this.log([m.lostId, m.foundId], 'coordinator', 'Both people confirmed the handover. Case recovered.');
+      await this.log([m.lostId, m.foundId], 'coordinator', 'Code verified and both sides confirmed. Case recovered.');
       const lost = await this.getReport(m.lostId);
       for (const uid of [m.ownerId, m.finderId]) await this.notify(uid, 'recovered', 'Recovered', `The ${lost.title.toLowerCase()} is back with its owner.`, `/recovered/${m.id}`);
       for (const other of await this.store.list('matches', (x) => x.id !== m.id && (x.lostId === m.lostId || x.foundId === m.foundId) && ACTIVE_MATCH.includes(x.status))) {
         other.status = 'dismissed';
         await this.store.put('matches', other);
       }
-    } else {
-      await this.log([m.lostId, m.foundId], 'coordinator', 'One person confirmed the handover. Waiting for the other.');
+    } else if (!h.confirmedBy.includes(m.ownerId)) {
+      await this.notify(m.ownerId, 'handoff', 'Your code was verified', 'Confirm in TRACE once you have your item back.', `/inbox?match=${m.id}`);
     }
     return m;
   }

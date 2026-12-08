@@ -16,7 +16,7 @@ interface AppState {
   reduceMotion: boolean;
   setReduceMotion: (v: boolean) => void;
   refreshUnread: () => void;
-  switchPersona: (persona: 'aanya' | 'ravi' | 'meera' | 'guest') => Promise<void>;
+  switchPersona: (persona: 'aanya' | 'ravi' | 'meera' | 'desk' | 'guest') => Promise<void>;
   accountsEnabled: boolean;
   signIn: (email: string, password: string) => Promise<User>;
   signUp: (name: string, email: string, password: string) => Promise<User>;
@@ -133,7 +133,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await signOutFirebase().catch(() => undefined);
   }, []);
 
-  const switchPersona = useCallback(async (persona: 'aanya' | 'ravi' | 'meera' | 'guest') => {
+  const switchPersona = useCallback(async (persona: 'aanya' | 'ravi' | 'meera' | 'desk' | 'guest') => {
     const wasAccount = user?.kind === 'account';
     await leaveAccount();
     const s = await api.session(persona === 'guest' ? {} : { persona });

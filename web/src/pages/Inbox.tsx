@@ -1,14 +1,14 @@
-import { ArrowRight, Check, Inbox as InboxIcon, MapPin, PlayCircle } from 'lucide-react';
+import { ArrowRight, Inbox as InboxIcon, PlayCircle } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { EmptyState, ErrorState, InfoBanner, ReportImage, StatusPill, TypeTag } from '../components/Bits';
 import { BandBadge, EvidenceList } from '../components/Leads';
-import { api, ApiError } from '../lib/api';
+import { api } from '../lib/api';
 import { useApp } from '../lib/app-context';
-import { dateTime, toLocalInput } from '../lib/format';
-import type { InboxItem, Match } from '../lib/types';
+import type { InboxItem } from '../lib/types';
 import { useAsync } from '../lib/useAsync';
 import { LeadAction } from './ItemDetail';
+import { Handover } from '../components/Handover';
 
 type Filter = 'all' | 'needs' | 'progress' | 'done';
 
@@ -19,6 +19,7 @@ function needsYou(i: InboxItem): boolean {
   if (i.role === 'finder' && m.status === 'verifying' && i.verification?.status === 'awaiting_review') return true;
   if (m.status === 'approved') return true;
   if (m.status === 'handoff' && m.handoff && !m.handoff.confirmedBy.includes(i.role === 'owner' ? m.ownerId : m.finderId)) return true;
+  if (m.status === 'handoff' && m.handoff?.reissueRequested && i.role === 'finder') return true;
   return false;
 }
 
@@ -28,79 +29,12 @@ function nextStepText(i: InboxItem): string {
   switch (m.status) {
     case 'suggested': return i.role === 'owner' ? 'Check the evidence. If it looks like yours, prove it privately.' : 'TRACE suggested this lead to the owner. You’ll be asked to review if they claim it.';
     case 'verifying': return v?.status === 'awaiting_review' ? (i.role === 'finder' ? 'The owner answered your private questions. Review and decide.' : 'Your answers were sent. The finder will decide.') : (i.role === 'owner' ? 'Answer 3 private questions about the item.' : 'Waiting for the owner to answer private questions.');
-    case 'approved': return 'Claim approved. Agree a public handover point.';
-    case 'handoff': return 'Meet at the handover point, then both confirm.';
+    case 'approved': return 'Claim approved. Agree a safe handover point.';
+    case 'handoff': return m.handoff?.tokenUsedAt ? 'Code verified. Owner confirms receipt.' : 'Agree the handover, then use the one-time code.';
     case 'recovered': return 'Back with its owner.';
     case 'declined': return 'The finder could not confirm this lead. The lost report stays open.';
     default: return '';
   }
-}
-
-function Handover({ match, role, onDone }: { match: Match; role: 'owner' | 'finder'; onDone: () => void }) {
-  const { meta, user, toast } = useApp();
-  const [zoneId, setZoneId] = useState(match.handoff?.zoneId ?? meta?.handoverZones[0] ?? '');
-  const [time, setTime] = useState(() => toLocalInput(new Date(Date.now() + 60 * 60_000)));
-  const [busy, setBusy] = useState(false);
-  const zones = meta?.zones.filter((z) => meta.handoverZones.includes(z.id)) ?? [];
-  const zoneName = (id: string) => meta?.zones.find((z) => z.id === id)?.name;
-
-  if (match.status === 'handoff' && match.handoff) {
-    const mine = match.handoff.confirmedBy.includes(user?.id ?? '');
-    const confirm = async () => {
-      setBusy(true);
-      try {
-        const r = await api.confirm(match.id);
-        toast(r.match.status === 'recovered' ? 'Recovered. Case closed.' : 'Thanks. Waiting for the other person to confirm.', 'success');
-        onDone();
-      } catch (err) {
-        toast(err instanceof ApiError ? err.message : 'Could not confirm.', 'error');
-      } finally {
-        setBusy(false);
-      }
-    };
-    return (
-      <div className="card card-pad" style={{ background: 'var(--surface-2)' }}>
-        <div className="row" style={{ gap: 8 }}><MapPin size={16} color="var(--violet-300)" aria-hidden="true" /><strong>{zoneName(match.handoff.zoneId)}</strong><span className="muted">· {dateTime(match.handoff.time)}</span></div>
-        {match.handoff.note && <p className="body-sm muted" style={{ marginTop: 6 }}>{match.handoff.note}</p>}
-        <p className="body-sm quiet" style={{ marginTop: 8 }}>{match.handoff.confirmedBy.length} of 2 confirmed. TRACE marks it recovered only when both of you confirm.</p>
-        <div className="row" style={{ marginTop: 12 }}>
-          {mine ? <span className="row body-sm" style={{ gap: 6, color: 'var(--success)' }}><Check size={16} aria-hidden="true" />You confirmed</span>
-            : <button className="btn btn-primary" onClick={confirm} disabled={busy}>{role === 'owner' ? 'I got it back' : 'I handed it over'}</button>}
-        </div>
-      </div>
-    );
-  }
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      await api.handoff(match.id, { zoneId, time: new Date(time).toISOString() });
-      toast('Handover arranged. The other person has been notified.', 'success');
-      onDone();
-    } catch (err) {
-      toast(err instanceof ApiError ? err.message : 'Could not arrange the handover.', 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <form className="card card-pad form-grid" style={{ background: 'var(--surface-2)', gap: 16 }} onSubmit={submit}>
-      <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-        <legend className="field-label" style={{ marginBottom: 8 }}>Public handover point</legend>
-        <div className="radio-cards">
-          {zones.map((z) => (
-            <label key={z.id} className="radio-card"><input type="radio" name={`hz-${match.id}`} value={z.id} checked={zoneId === z.id} onChange={() => setZoneId(z.id)} />{z.name}</label>
-          ))}
-        </div>
-      </fieldset>
-      <div className="field">
-        <label htmlFor={`ht-${match.id}`}>Time</label>
-        <input id={`ht-${match.id}`} type="datetime-local" className="input" value={time} min={toLocalInput(new Date())} onChange={(e) => setTime(e.target.value)} required />
-      </div>
-      <button className="btn btn-primary" disabled={busy}>{busy ? 'Arranging…' : 'Arrange handover'}</button>
-    </form>
-  );
 }
 
 function InboxCard({ item, highlight, onChange }: { item: InboxItem; highlight: boolean; onChange: () => void }) {
@@ -133,7 +67,7 @@ function InboxCard({ item, highlight, onChange }: { item: InboxItem; highlight: 
           {m.status !== 'approved' && m.status !== 'handoff' && <LeadAction match={m} role={role} onClaimed={onChange} />}
         </div>
       </div>
-      {(m.status === 'approved' || m.status === 'handoff') && <Handover match={m} role={role} onDone={onChange} />}
+      {(m.status === 'approved' || m.status === 'handoff') && <Handover match={m} found={found} role={role} onDone={onChange} />}
       {m.status !== 'recovered' && (
         <div>
           <button className="btn btn-ghost btn-sm" style={{ marginLeft: -12 }} aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? 'Hide evidence' : 'Why this lead?'}</button>
@@ -175,7 +109,7 @@ export function Inbox() {
       {user?.demo && (
         <div style={{ marginBottom: 24 }}>
           <InfoBanner tone="violet">
-            <strong>Demo mode: you are {user.name}</strong> {user.name.startsWith('Aanya') ? 'Open the AirPods lead, tap “This might be mine”, answer the questions (hints are shown for sample data), then switch to Ravi K. from the avatar menu to approve.' : user.name.startsWith('Ravi') ? 'Review claims on items you found, approve or decline, then arrange the handover.' : 'Switch people from the avatar menu to play owner or finder.'}
+            <strong>Demo mode: you are {user.name}</strong> {user.name.startsWith('Aanya') ? '1) Open the AirPods lead and tap “This might be mine”, answer the questions (hints shown for sample data). 2) Switch to Ravi K. to approve and propose the handover. 3) Back as Aanya, agree and show your one-time code. 4) Switch to Help Desk to verify it, then confirm as Aanya.' : user.name.startsWith('Ravi') ? 'Review claims on items you found: approve, ask for more info, or decline. Then propose a safe handover and verify the owner’s code.' : user.name.startsWith('Meera') ? 'See the festival phone: a strong-looking AI lead whose claim the finder declined. AI suggests; people decide.' : 'Switch people from the account menu to play owner, finder or desk.'}
           </InfoBanner>
         </div>
       )}

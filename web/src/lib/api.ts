@@ -75,7 +75,7 @@ const post = <T>(path: string, body?: unknown) => request<T>(path, { method: 'PO
 
 export interface ImagePayload { mime: 'image/jpeg' | 'image/png' | 'image/webp'; data: string }
 export interface NewReport {
-  type: 'lost' | 'found'; category: string; title: string; description: string; zoneId: string; exactLocation?: string;
+  type: 'lost' | 'found'; category: string; title: string; description: string; placeId: string; zoneId: string; heldAt?: string; exactLocation?: string;
   timeFrom: string; timeTo: string; image?: ImagePayload; privateAnswers?: Record<string, string>;
   attributes?: { colour?: string; brand?: string; material?: string; marks?: string[]; summary?: string };
 }
@@ -101,7 +101,14 @@ export const api = {
   answer: (id: string, answers: Record<string, string>) => post<{ verification: Verification }>(`/verifications/${id}/answers`, { answers }),
   decide: (id: string, decision: 'approve' | 'decline' | 'more_info', note?: string) => post<{ verification: Verification; match: Match }>(`/verifications/${id}/decision`, { decision, note }),
   claimFound: (reportId: string) => post<{ verification: Verification }>(`/reports/${reportId}/claim`),
-  handoff: (matchId: string, body: { zoneId: string; time: string; note?: string }) => post<{ match: Match }>(`/matches/${matchId}/handoff`, body),
+  handoff: (matchId: string, body: { zoneId: string; method?: 'desk' | 'meet'; time: string; note?: string }) => post<{ match: Match }>(`/matches/${matchId}/handoff`, body),
+  agreeHandoff: (matchId: string) => post<{ match: Match }>(`/matches/${matchId}/handoff/agree`),
+  issueCode: (matchId: string) => post<{ code: string; expiresAt: string }>(`/matches/${matchId}/code`),
+  verifyCode: (matchId: string, code: string) => post<{ match: Match }>(`/matches/${matchId}/code/verify`, { code }),
+  requestReissue: (matchId: string) => post<{ match: Match }>(`/matches/${matchId}/code/reissue`),
+  approveReissue: (matchId: string) => post<{ match: Match }>(`/matches/${matchId}/code/reissue/approve`),
+  deskQueue: () => request<{ handovers: { matchId: string; code: string; title: string; point?: string; time: string; status: string; codeIssued: boolean; verified: boolean }[] }>('/desk'),
+  deskVerify: (code: string) => post<{ matchId: string; status: string }>('/desk/verify', { code }),
   confirm: (matchId: string) => post<{ match: Match }>(`/matches/${matchId}/confirm`),
   notifications: () => request<{ notifications: Notification[] }>('/notifications'),
   markRead: () => post<{ ok: true }>('/notifications/read'),

@@ -428,3 +428,12 @@ h1, h2, h3, h4, p { margin: 0; }
   body.chat-open { overflow: hidden; }
 }
 .reduce-motion .chat-panel { animation: none; }
+
+/* Handover */
+.handover-steps { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 6px; }
+.handover-steps li { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--text-tertiary); }
+.handover-steps li[data-done='true'] { color: var(--success); }
+.code-box { margin-top: 12px; padding: 16px; border-radius: var(--radius-md); border: 1px dashed rgba(139, 124, 246, 0.6); background: var(--violet-tint); display: grid; gap: 8px; justify-items: start; }
+.code-text { font: 600 28px/1.2 var(--font-mono); letter-spacing: 0.12em; color: var(--text-primary); margin: 0; }
+.code-qr { border-radius: 8px; background: #fff; padding: 6px; }
+.radio-card { align-items: flex-start; }

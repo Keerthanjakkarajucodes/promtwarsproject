@@ -35,8 +35,14 @@ export const FAQ: FaqEntry[] = [
   {
     id: 'contact-recovery',
     question: 'How do I contact the finder and arrange recovery?',
-    keywords: ['contact', 'finder', 'meet', 'handover', 'handoff', 'recover', 'recovery', 'pick', 'collect', 'return', 'arrange'],
-    answer: 'TRACE does not share phone numbers or emails. Once the finder approves your claim, you choose a public handover point (Library Block, Central Cafeteria, Main Gate & Parking or Auditorium) and a time in your Match Inbox. Both of you confirm the handover in TRACE, and the item is marked Recovered only after both confirm.',
+    keywords: ['contact', 'finder', 'meet', 'handover', 'handoff', 'recover', 'recovery', 'pick', 'collect', 'return', 'arrange', 'code', 'qr', 'token', 'desk'],
+    answer: 'TRACE never shares phone numbers or emails. After the finder approves your claim, one of you proposes a handover point configured for that place (a staffed lost-and-found or help desk where the venue has one, otherwise a busy public meeting point) and the other agrees. You then get a one-time recovery code with a QR code. Show it at the handover; the finder or the desk verifies it, and you confirm you got the item back. The code works once, expires, and only confirms the agreed handover. If you lose it, sign in again and request a new one; the finder must approve it.',
+  },
+  {
+    id: 'places',
+    question: 'Does TRACE only work on campus?',
+    keywords: ['campus', 'place', 'places', 'venue', 'event', 'festival', 'mall', 'park', 'airport', 'stadium', 'conference', 'where', 'location'],
+    answer: 'No. Each report belongs to a place or event, such as a campus, a public space or a festival. Every place has its own areas and trusted handover points, and items are only matched within the same place. Choose the place when you report; TRACE never guesses your location. The places in this demo are fictional.',
   },
   {
     id: 'privacy',
