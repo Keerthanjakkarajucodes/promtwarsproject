@@ -125,7 +125,7 @@ function InboxCard({ item, highlight, onChange }: { item: InboxItem; highlight: 
             </div>
           </div>
         ))}
-        <span className="link-ic" style={{ order: 1 }} aria-label="possibly the same item"><ArrowRight size={20} aria-hidden="true" /></span>
+        <span className="link-ic" style={{ order: 1 }} role="img" aria-label="possibly the same item as"><ArrowRight size={20} aria-hidden="true" /></span>
       </div>
       <div className="spread">
         <div className="row" style={{ gap: 10 }}><StatusPill status={(role === 'owner' ? lost : found).status} /><span className="body-sm muted">{nextStepText(item)}</span></div>

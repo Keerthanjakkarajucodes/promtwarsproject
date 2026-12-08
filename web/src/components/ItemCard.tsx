@@ -18,7 +18,7 @@ export function ItemCard({ report }: { report: Report }) {
       </div>
       <div className="body">
         <div className="row" style={{ gap: 8, flexWrap: 'nowrap', minWidth: 0 }}>
-          <h3 className="title" style={{ minWidth: 0 }}>{report.title}</h3>
+          <h2 className="title" style={{ minWidth: 0 }}>{report.title}</h2>
           {report.demo && <DemoTag />}
         </div>
         <div className="row chips-row" style={{ gap: 6 }}>

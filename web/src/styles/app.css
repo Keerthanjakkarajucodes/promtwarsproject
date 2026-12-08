@@ -39,8 +39,8 @@ h1, h2, h3, h4, p { margin: 0; }
 .container { width: 100%; max-width: var(--container); margin: 0 auto; padding: 0 32px; }
 @media (max-width: 1023px) { .container { padding: 0 24px; } }
 @media (max-width: 639px) { .container { padding: 0 16px; } }
-.page { padding: var(--space-7) 0 var(--space-9); min-height: calc(100vh - var(--topbar-h)); }
-@media (max-width: 639px) { .page { padding: var(--space-5) 0 calc(var(--tabbar-h) + var(--space-7)); } }
+.page { padding-top: var(--space-7); padding-bottom: var(--space-9); min-height: calc(100vh - var(--topbar-h)); }
+@media (max-width: 639px) { .page { padding-top: var(--space-5); padding-bottom: calc(var(--tabbar-h) + var(--space-7)); } }
 .stack > * + * { margin-top: var(--space-4); }
 .row { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
 .spread { display: flex; justify-content: space-between; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
@@ -192,9 +192,9 @@ h1, h2, h3, h4, p { margin: 0; }
 .sticky-side { position: sticky; top: calc(var(--topbar-h) + 24px); }
 @media (max-width: 1023px) { .split, .split-detail { grid-template-columns: 1fr; } .sticky-side { position: static; } }
 .discover { display: grid; grid-template-columns: 240px 1fr; gap: var(--space-6); align-items: start; }
-@media (max-width: 1023px) { .discover { grid-template-columns: 1fr; } .filters-rail { display: none; } }
 .filters-rail { position: sticky; top: calc(var(--topbar-h) + 24px); display: flex; flex-direction: column; gap: var(--space-5); }
-.filter-group h3 { margin-bottom: var(--space-2); }
+@media (max-width: 1023px) { .discover { grid-template-columns: 1fr; } .filters-rail { display: none; } }
+.filter-group h2 { margin-bottom: var(--space-2); }
 .radio-list { display: flex; flex-direction: column; gap: 2px; }
 .radio-list label { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius-md); cursor: pointer; color: var(--text-secondary); font-size: 14px; }
 .radio-list label:hover { background: var(--surface-2); color: var(--text-primary); }
@@ -363,3 +363,5 @@ h1, h2, h3, h4, p { margin: 0; }
 
 .waking { position: fixed; z-index: 90; left: 50%; transform: translateX(-50%); bottom: calc(var(--tabbar-h) + 16px); }
 @media (min-width: 640px) { .waking { bottom: 24px; } }
+.item-card .title { flex: 1 1 auto; min-width: 0; }
+.item-card .tag-demo { flex: none; }

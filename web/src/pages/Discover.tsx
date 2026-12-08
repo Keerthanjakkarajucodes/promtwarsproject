@@ -25,7 +25,7 @@ function Filters({ params, set }: { params: URLSearchParams; set: (k: string, v:
   );
   return (
     <>
-      <div className="filter-group"><h3 id="f-type" className="label quiet">Type</h3>{radio('type', TYPES)}</div>
+      <div className="filter-group"><h2 id="f-type" className="label quiet">Type</h2>{radio('type', TYPES)}</div>
       <div className="filter-group">
         <label htmlFor="f-category" className="label quiet" style={{ display: 'block', marginBottom: 8 }}>Category</label>
         <select id="f-category" className="select" value={params.get('category') ?? ''} onChange={(e) => set('category', e.target.value)}>
@@ -40,7 +40,7 @@ function Filters({ params, set }: { params: URLSearchParams; set: (k: string, v:
           {meta?.zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
         </select>
       </div>
-      <div className="filter-group"><h3 id="f-days" className="label quiet">Reported</h3>{radio('days', DAYS)}</div>
+      <div className="filter-group"><h2 id="f-days" className="label quiet">Reported</h2>{radio('days', DAYS)}</div>
     </>
   );
 }
