@@ -10,6 +10,7 @@ import { MyReports, NotificationsPage } from './pages/MyReports';
 import { Recovered } from './pages/Recovered';
 import { ReportForm } from './pages/ReportForm';
 import { Review, Verify } from './pages/Verify';
+import { SignIn } from './pages/SignIn';
 
 export default function App() {
   return (
@@ -28,6 +29,7 @@ export default function App() {
             <Route path="verify/:id" element={<Verify />} />
             <Route path="review/:id" element={<Review />} />
             <Route path="recovered/:id" element={<Recovered />} />
+            <Route path="signin" element={<SignIn />} />
             <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>

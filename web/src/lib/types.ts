@@ -7,7 +7,9 @@ export type EvidenceSignal = 'photo' | 'description' | 'time' | 'place';
 export type LeadBand = 'strong' | 'possible' | 'weak';
 export type AgentName = 'intake' | 'matcher' | 'verifier' | 'coordinator';
 
-export interface User { id: string; name: string; demo: boolean }
+/** account = signed in with Firebase; demo = shared, labelled demo person; guest = browsing only. */
+export type UserKind = 'account' | 'demo' | 'guest';
+export interface User { id: string; name: string; demo: boolean; kind?: UserKind; email?: string }
 export interface Attributes { colour?: string; brand?: string; material?: string; marks?: string[]; summary?: string }
 export interface Report {
   id: string; code: string; type: ReportType; category: Category; title: string; description: string; zoneId: string;

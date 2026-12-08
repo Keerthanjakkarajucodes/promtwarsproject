@@ -26,7 +26,7 @@ const COOLDOWN_MS = 10 * 60_000;
  * Throws AiUnavailableError when AI is not configured or both attempts fail, so callers can use rule-based fallbacks.
  * Never logs prompts, keys or user content.
  */
-export async function generateJson<T>(prompt: string, images: ImagePart[] = [], schema?: unknown): Promise<T> {
+export async function generateJson<T>(prompt: string, images: ImagePart[] = [], schema?: unknown, systemInstruction?: string): Promise<T> {
   if (!aiEnabled()) throw new AiUnavailableError('AI not configured');
   const parts = [
     ...images.map((img) => ({ inlineData: { mimeType: img.mime, data: img.data } })),
@@ -46,6 +46,7 @@ export async function generateJson<T>(prompt: string, images: ImagePart[] = [], 
         config: {
           responseMimeType: 'application/json',
           ...(schema ? { responseJsonSchema: schema } : {}),
+          ...(systemInstruction ? { systemInstruction } : {}),
           temperature: 0.2,
           abortSignal: controller.signal,
         },

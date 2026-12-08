@@ -1,4 +1,4 @@
-import type { AgentEvent, InboxItem, Match, Meta, Notification, Report, User, Verification } from './types';
+import type { AgentEvent, Category, InboxItem, Match, Meta, Notification, Report, ReportType, User, Verification } from './types';
 
 export const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? '';
 const TOKEN_KEY = 'trace.token';
@@ -21,7 +21,13 @@ export const setToken = (t: string | null) => {
   if (t) localStorage.setItem(TOKEN_KEY, t);
   else localStorage.removeItem(TOKEN_KEY);
 };
-export const hasToken = () => Boolean(token);
+/** When signed in with Firebase, each request gets a fresh ID token (auto-refreshed by the SDK). */
+type IdTokenProvider = () => Promise<string | null>;
+let idTokenProvider: IdTokenProvider | null = null;
+export const setIdTokenProvider = (fn: IdTokenProvider | null) => {
+  idTokenProvider = fn;
+};
+export const hasToken = () => Boolean(token || idTokenProvider);
 
 /** Listeners notified when a request is slow (e.g. the free-tier server waking up). */
 type SlowListener = (slow: boolean) => void;
@@ -37,7 +43,8 @@ let inflightSlow = 0;
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body) headers.set('Content-Type', 'application/json');
-  if (token) headers.set('Authorization', `Bearer ${token}`);
+  const bearer = idTokenProvider ? await idTokenProvider().catch(() => null) : token;
+  if (bearer) headers.set('Authorization', `Bearer ${bearer}`);
   let flagged = false;
   const timer = setTimeout(() => {
     flagged = true;
@@ -97,6 +104,16 @@ export const api = {
   confirm: (matchId: string) => post<{ match: Match }>(`/matches/${matchId}/confirm`),
   notifications: () => request<{ notifications: Notification[] }>('/notifications'),
   markRead: () => post<{ ok: true }>('/notifications/read'),
+  chat: (messages: { role: 'user' | 'assistant'; text: string }[]) => post<ChatReply>('/chat', { messages }),
 };
+
+export interface ChatReportCard { id: string; type: ReportType; category: Category; title: string; summary: string; area: string; reportedOn: string; sample: boolean }
+export interface ChatReply {
+  answer: string;
+  mode: 'ai' | 'fallback';
+  sources: { id: string; question: string; link?: { label: string; to: string } }[];
+  reports: ChatReportCard[];
+  search?: { category: Category; type?: ReportType; total: number };
+}
 
 export const imageUrl = (id?: string) => (id ? `${API_URL}/api/images/${id}` : undefined);

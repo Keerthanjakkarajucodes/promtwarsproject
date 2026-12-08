@@ -6,8 +6,9 @@ import { ZodError } from 'zod';
 import { intakeAgent } from './ai/agents.js';
 import { generateJson, lastModelUsed } from './ai/gemini.js';
 import { aiEnabled, config } from './config.js';
-import { authOptional, issueToken, newGuest, PERSONAS, requireUser } from './auth.js';
-import { CATEGORIES, type Report } from './domain/types.js';
+import { authMiddleware, firebaseVerifier, issueToken, kindOf, newGuest, PERSONAS, requireUser, requireWriter, type IdTokenVerifier } from './auth.js';
+import { answerChat, ChatSchema, geminiChat, type ChatAi } from './help/chat.js';
+import { CATEGORIES, type Report, type User } from './domain/types.js';
 import { TEMPLATES } from './domain/verification.js';
 import { HANDOVER_ZONES, ZONES } from './domain/zones.js';
 import { keywords } from './domain/scoring.js';
@@ -20,7 +21,24 @@ import { AnswersSchema, DecisionSchema, HandoffSchema, IntakeSchema, NewReportSc
 type Handler = (req: Request, res: Response) => Promise<unknown>;
 const h = (fn: Handler) => (req: Request, res: Response, next: NextFunction) => fn(req, res).then((body) => res.json(body)).catch(next);
 
-export function createApp(store: Store) {
+export interface AppOptions {
+  /** Verifies Firebase ID tokens. Defaults to Firebase Admin; tests inject a fake. */
+  verifyIdToken?: IdTokenVerifier;
+  /** The help assistant's model call. Defaults to Gemini; tests inject a fake. */
+  chatAi?: ChatAi;
+}
+
+/** Report as shown to people other than its reporter: no internal owner id. */
+const publicReport = (r: Report, viewer?: User) => {
+  if (viewer && viewer.id === r.ownerId) return r;
+  const { ownerId: _omit, ...rest } = r;
+  return rest;
+};
+
+/** The signed-in user as returned to the browser. */
+const me = (u: User) => ({ id: u.id, name: u.name, demo: u.demo, kind: kindOf(u), email: kindOf(u) === 'account' ? u.email : undefined });
+
+export function createApp(store: Store, options: AppOptions = {}) {
   const service = new TraceService(store);
   const app = express();
   app.disable('x-powered-by');
@@ -30,7 +48,8 @@ export function createApp(store: Store) {
   app.use(express.json({ limit: '1mb' }));
   app.use('/api', rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false }));
   const writeLimit = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, message: { error: { code: 'rate_limited', message: 'Too many requests. Please wait a minute.' } } });
-  app.use(authOptional);
+  const chatLimit = rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: true, legacyHeaders: false, message: { error: { code: 'rate_limited', message: 'You’re sending messages quickly. Please wait a minute and try again.' } } });
+  app.use(authMiddleware(options.verifyIdToken ?? firebaseVerifier));
 
   app.get('/api/health', (_req, res) => res.json({ ok: true, ai: aiEnabled(), store: store.kind }));
 
@@ -51,10 +70,10 @@ export function createApp(store: Store) {
   app.post('/api/session', writeLimit, h(async (req) => {
     const body = SessionSchema.parse(req.body ?? {});
     const user = body.persona ? PERSONAS[body.persona] : newGuest(body.name);
-    return { token: issueToken(user), user };
+    return { token: issueToken(user), user: me(user) };
   }));
 
-  app.get('/api/me', h(async (req) => ({ user: requireUser(req) })));
+  app.get('/api/me', h(async (req) => ({ user: me(requireUser(req)) })));
 
   app.get('/api/meta', h(async () => ({
     categories: CATEGORIES,
@@ -74,7 +93,7 @@ export function createApp(store: Store) {
       (!q.type || r.type === q.type) && (!q.category || r.category === q.category) && (!q.zone || r.zoneId === q.zone) &&
       Date.parse(r.createdAt) >= since &&
       (words.length === 0 || words.every((w) => `${r.title} ${r.description} ${r.attributes.colour ?? ''} ${r.attributes.brand ?? ''} ${(r.attributes.marks ?? []).join(' ')}`.toLowerCase().includes(w))));
-    return { reports: list.sort((a, b) => b.createdAt.localeCompare(a.createdAt)) };
+    return { reports: list.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((r) => publicReport(r, req.user)) };
   }));
 
   app.get('/api/me/reports', h(async (req) => {
@@ -89,7 +108,7 @@ export function createApp(store: Store) {
     const isOwner = Boolean(user && user.id === report.ownerId);
     const priv = isOwner ? await store.get('privateDetails', report.id) : undefined;
     return {
-      report,
+      report: publicReport(report, user),
       isOwner,
       private: priv ? { exactLocation: priv.exactLocation, answers: priv.answers } : undefined,
       leads: user ? await service.leadsFor(user, report) : [],
@@ -98,13 +117,13 @@ export function createApp(store: Store) {
   }));
 
   app.post('/api/intake', writeLimit, h(async (req) => {
-    requireUser(req);
+    requireWriter(req);
     const body = IntakeSchema.parse(req.body);
     return intakeAgent(body);
   }));
 
   app.post('/api/reports', writeLimit, h(async (req) => {
-    const user = requireUser(req);
+    const user = requireWriter(req);
     const body = NewReportSchema.parse(req.body);
     const pool = await store.list('reports', (r) => r.ownerId === user.id && r.type === body.type && r.category === body.category && r.status !== 'closed');
     const duplicate = pool.find((r: Report) => r.title.toLowerCase() === body.title.toLowerCase() && Date.now() - Date.parse(r.createdAt) < 86_400_000);
@@ -112,7 +131,7 @@ export function createApp(store: Store) {
     return service.createReport(user, body);
   }));
 
-  app.post('/api/reports/:id/close', h(async (req) => ({ report: await service.closeReport(requireUser(req), String(req.params.id)) })));
+  app.post('/api/reports/:id/close', h(async (req) => ({ report: await service.closeReport(requireWriter(req), String(req.params.id)) })));
 
   app.get('/api/images/:id', async (req, res, next) => {
     try {
@@ -129,7 +148,7 @@ export function createApp(store: Store) {
   // Matches, verification, recovery
   app.get('/api/inbox', h(async (req) => ({ items: await service.inbox(requireUser(req)) })));
   app.post('/api/matches/:id/claim', writeLimit, h(async (req) => {
-    const user = requireUser(req);
+    const user = requireWriter(req);
     const v = await service.claim(user, String(req.params.id));
     return { verification: service.verificationView(user, v) };
   }));
@@ -143,19 +162,19 @@ export function createApp(store: Store) {
     return { verification: service.verificationView(user, v), match, found, lost, demoHints: hints };
   }));
   app.post('/api/verifications/:id/answers', writeLimit, h(async (req) => {
-    const user = requireUser(req);
+    const user = requireWriter(req);
     const { answers } = AnswersSchema.parse(req.body);
     return { verification: service.verificationView(user, await service.answer(user, String(req.params.id), answers)) };
   }));
   app.post('/api/verifications/:id/decision', writeLimit, h(async (req) => {
     const { decision } = DecisionSchema.parse(req.body);
-    return service.decide(requireUser(req), String(req.params.id), decision);
+    return service.decide(requireWriter(req), String(req.params.id), decision);
   }));
   app.post('/api/matches/:id/handoff', writeLimit, h(async (req) => {
     const body = HandoffSchema.parse(req.body);
-    return { match: await service.arrangeHandoff(requireUser(req), String(req.params.id), body.zoneId, body.time, body.note) };
+    return { match: await service.arrangeHandoff(requireWriter(req), String(req.params.id), body.zoneId, body.time, body.note) };
   }));
-  app.post('/api/matches/:id/confirm', writeLimit, h(async (req) => ({ match: await service.confirmHandoff(requireUser(req), String(req.params.id)) })));
+  app.post('/api/matches/:id/confirm', writeLimit, h(async (req) => ({ match: await service.confirmHandoff(requireWriter(req), String(req.params.id)) })));
   app.get('/api/matches/:id', h(async (req) => {
     const user = requireUser(req);
     const m = await store.get('matches', String(req.params.id));
@@ -169,6 +188,9 @@ export function createApp(store: Store) {
     await service.markRead(requireUser(req));
     return { ok: true };
   }));
+
+  // Help assistant: grounded in the FAQ and public-safe report search. Message content is never logged.
+  app.post('/api/chat', chatLimit, h(async (req) => answerChat(store, ChatSchema.parse(req.body ?? {}), options.chatAi ?? geminiChat)));
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found.', 'not_found')));
 

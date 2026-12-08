@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api, ApiError, hasToken, onSlow, setToken } from './api';
+import { api, ApiError, hasToken, onSlow, setIdTokenProvider, setToken } from './api';
+import { authConfigured, currentFirebaseUser, signInWithEmail, signOutFirebase, signUpWithEmail } from './firebase';
 import type { Meta, User } from './types';
 
 export type ToastKind = 'info' | 'success' | 'error';
@@ -16,6 +17,10 @@ interface AppState {
   setReduceMotion: (v: boolean) => void;
   refreshUnread: () => void;
   switchPersona: (persona: 'aanya' | 'ravi' | 'meera' | 'guest') => Promise<void>;
+  accountsEnabled: boolean;
+  signIn: (email: string, password: string) => Promise<User>;
+  signUp: (name: string, email: string, password: string) => Promise<User>;
+  signOut: () => Promise<void>;
   toast: (message: string, kind?: ToastKind) => void;
   toasts: Toast[];
   dismissToast: (id: number) => void;
@@ -25,6 +30,22 @@ interface AppState {
 const Ctx = createContext<AppState | null>(null);
 
 const MOTION_KEY = 'trace.reduceMotion';
+/** Set while a Firebase account is signed in, so the SDK is only loaded for people who use accounts. */
+const ACCOUNT_KEY = 'trace.account';
+
+/** Points the API client at a Firebase user and returns the backend's view of that account. */
+async function adoptFirebaseUser(fbUser: { getIdToken: () => Promise<string> }): Promise<User> {
+  setIdTokenProvider(() => fbUser.getIdToken());
+  try {
+    const { user } = await api.me();
+    if (user.kind !== 'account') throw new ApiError(401, 'Account not recognised.');
+    localStorage.setItem(ACCOUNT_KEY, '1');
+    return user;
+  } catch (err) {
+    setIdTokenProvider(null);
+    throw err;
+  }
+}
 const systemReduce = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -74,7 +95,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         setMeta(metaRes);
         let me: User | null = null;
-        if (hasToken()) me = await api.me().then((r) => r.user).catch(() => null);
+        if (authConfigured && localStorage.getItem(ACCOUNT_KEY)) {
+          const fbUser = await currentFirebaseUser().catch(() => null);
+          if (fbUser) me = await adoptFirebaseUser(fbUser).catch(() => null);
+          if (!me) localStorage.removeItem(ACCOUNT_KEY);
+        }
+        if (!me && hasToken()) me = await api.me().then((r) => r.user).catch(() => null);
         if (!me) {
           const s = await api.session({});
           setToken(s.token);
@@ -100,18 +126,55 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(t);
   }, [user, refreshUnread]);
 
+  /** Leaves any Firebase account so a demo person or guest is never mixed up with a real account. */
+  const leaveAccount = useCallback(async () => {
+    setIdTokenProvider(null);
+    localStorage.removeItem(ACCOUNT_KEY);
+    await signOutFirebase().catch(() => undefined);
+  }, []);
+
   const switchPersona = useCallback(async (persona: 'aanya' | 'ravi' | 'meera' | 'guest') => {
+    const wasAccount = user?.kind === 'account';
+    await leaveAccount();
     const s = await api.session(persona === 'guest' ? {} : { persona });
     setToken(s.token);
     setUser(s.user);
     setUnread(0);
-    toast(`You’re now using TRACE as ${s.user.name.replace(/\.$/, '')}.`, 'info');
-  }, [toast]);
+    const who = persona === 'guest' ? 'a guest (browsing only)' : `demo person ${s.user.name.replace(/\.$/, '')}`;
+    toast(`${wasAccount ? 'Signed out. ' : ''}You’re now using TRACE as ${who}.`, 'info');
+  }, [toast, leaveAccount, user?.kind]);
+
+  const finishSignIn = useCallback(async (fbUser: { getIdToken: () => Promise<string> }) => {
+    let me: User;
+    try {
+      me = await adoptFirebaseUser(fbUser);
+    } catch (err) {
+      await signOutFirebase().catch(() => undefined);
+      throw Object.assign(new Error('auth/backend-unverified'), { code: err instanceof ApiError && err.status === 0 ? 'auth/network-request-failed' : 'auth/backend-unverified' });
+    }
+    setToken(null);
+    setUser(me);
+    setUnread(0);
+    return me;
+  }, []);
+
+  const signIn = useCallback(async (email: string, password: string) => finishSignIn(await signInWithEmail(email, password)), [finishSignIn]);
+  const signUp = useCallback(async (name: string, email: string, password: string) => finishSignIn(await signUpWithEmail(name, email, password)), [finishSignIn]);
+
+  const signOut = useCallback(async () => {
+    await leaveAccount();
+    const s = await api.session({});
+    setToken(s.token);
+    setUser(s.user);
+    setUnread(0);
+    toast('You’re signed out.', 'info');
+  }, [leaveAccount, toast]);
 
   const value = useMemo<AppState>(() => ({
     user, meta, ready, bootError, unread, waking, reduceMotion, setReduceMotion, refreshUnread, switchPersona, toast, toasts, dismissToast,
+    accountsEnabled: authConfigured, signIn, signUp, signOut,
     retryBoot: () => setBootKey((k) => k + 1),
-  }), [user, meta, ready, bootError, unread, waking, reduceMotion, setReduceMotion, refreshUnread, switchPersona, toast, toasts, dismissToast]);
+  }), [user, meta, ready, bootError, unread, waking, reduceMotion, setReduceMotion, refreshUnread, switchPersona, toast, toasts, dismissToast, signIn, signUp, signOut]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

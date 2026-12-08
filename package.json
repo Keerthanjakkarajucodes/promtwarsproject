@@ -7,7 +7,7 @@
     "dev:api": "npm --prefix server run dev",
     "dev:web": "npm --prefix web run dev",
     "test": "npm --prefix server test && npm --prefix web test",
-    "typecheck": "npm --prefix server run typecheck && npm --prefix web exec tsc -b",
+    "typecheck": "npm --prefix server run typecheck && npm --prefix web run typecheck",
     "build": "npm --prefix server run build && npm --prefix web run build",
     "check": "npm run typecheck && npm test"
   }

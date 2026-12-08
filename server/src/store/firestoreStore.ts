@@ -1,19 +1,14 @@
-import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import { adminApp } from '../firebase.js';
 import type { CollectionName, Collections, Store } from './store.js';
-
-function parseServiceAccount(raw: string): Record<string, string> {
-  const text = raw.trim().startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8');
-  return JSON.parse(text) as Record<string, string>;
-}
 
 export class FirestoreStore implements Store {
   readonly kind = 'firestore' as const;
   private db: Firestore;
 
   constructor(serviceAccountRaw: string) {
-    const sa = parseServiceAccount(serviceAccountRaw);
-    const app = getApps()[0] ?? initializeApp({ credential: cert({ projectId: sa.project_id, clientEmail: sa.client_email, privateKey: sa.private_key }) });
+    const app = adminApp(serviceAccountRaw);
+    if (!app) throw new Error('No Firebase service account');
     this.db = getFirestore(app);
     this.db.settings({ ignoreUndefinedProperties: true });
   }

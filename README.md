@@ -23,7 +23,21 @@ Every lead shows four evidence rows (Photo, Description, Time, Place), a band (S
 - Questions never ask for passwords, PINs, OTPs, unlock codes or ID numbers, and answers that look like secrets are rejected.
 - Uncertain verification goes to the finder for manual review; nobody is rejected automatically. Max 2 attempts.
 - Photos are resized and re-encoded in the browser (strips EXIF location) and validated by type and size on the server.
-- The Gemini key is only read by the backend from environment variables. Inputs are validated with Zod; requests are rate-limited; sessions are HMAC-signed.
+- The Gemini key and Firebase service account are only read by the backend from environment variables. Inputs are validated with Zod; requests are rate-limited.
+
+## Accounts and authorization
+
+- **Real accounts** use **Firebase Authentication** (email + password). The browser sends a Firebase ID token; the API verifies it with the Firebase Admin SDK on every request and uses `fb_<uid>` as the owner of reports, claims, notifications and handovers.
+- **Authorization is enforced on the server**: only a report's owner sees its private details or can close it; only the lost-item owner can claim a lead; only the finder can approve; only the two people in a match can see or confirm it. Public report responses never include owner ids, exact locations or private answers.
+- **Demo people** (Aanya, Ravi, Meera) are shared, labelled demo sessions, never real accounts; their reports are never matched with real people's reports. Anonymous **guests can browse but not write**.
+
+## Help assistant
+
+"Ask TRACE" answers questions about the platform and current reports. It is grounded, not free-form:
+1. Platform answers come only from the maintained guide in `server/src/help/faq.ts`; anything else is answered as "not documented".
+2. Report questions ("Are any laptops reported lost?") run a deterministic, public-safe search by category and type. Only category, title, a short public summary, approximate area and date reach Gemini, never whole documents, private details or identities.
+3. Gemini replies as JSON; only report ids the backend itself returned are shown. User text is wrapped as untrusted input.
+4. If Gemini is unavailable or replies badly, the guide answer and search results are returned directly. Input length, turn count and rate (10/min) are limited; message content is never logged.
 
 ## Stack
 
@@ -47,13 +61,15 @@ npm run dev:web                      # http://localhost:5173 (proxies /api)
 npm run check   # typecheck server + web, then all tests
 ```
 
-Server tests cover scoring, the pre-filter, verification safety rules and a full API journey (report → match → claim → answers → approval → handover → recovered) including privacy assertions. Web tests cover the evidence UI's accessible labelling.
+Server tests cover scoring, the pre-filter, verification safety rules, a full API journey with privacy assertions, Firebase token verification (with an injected verifier), cross-account authorization, demo/real separation, public-safe search, and the assistant's grounding, injection handling and fallback. Web tests cover the evidence UI, sign-up/sign-in validation and errors, safe redirects, and the help chat.
 
 ## Deploy
 
 **API on Render**: New → Blueprint → this repo (uses `render.yaml`). Set `GEMINI_API_KEY`, `FIREBASE_SERVICE_ACCOUNT` (service-account JSON, raw or base64) and `CORS_ORIGINS` (your Vercel URL). `SESSION_SECRET` is generated.
 
-**Web on Vercel**: New Project → this repo → Root Directory `web` → set `VITE_API_URL` to the Render URL (e.g. `https://trace-api.onrender.com`).
+**Web on Vercel**: New Project → this repo → Root Directory `web` → set `VITE_API_URL` to the Render URL, plus `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID` and `VITE_FIREBASE_APP_ID` from Firebase Console → Project settings → Your apps → Web app. These are public identifiers, not secrets.
+
+**Firebase Authentication**: Firebase Console → Build → Authentication → Get started → Sign-in method → Email/Password → Enable. Then Settings → Authorized domains → add your Vercel domain. The API verifies tokens with the same `FIREBASE_SERVICE_ACCOUNT` it uses for Firestore, so it must belong to the same Firebase project.
 
 ## Demo path
 

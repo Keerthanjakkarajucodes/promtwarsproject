@@ -21,10 +21,15 @@ export interface Attributes {
   summary?: string;
 }
 
+/** account = signed in with Firebase Auth; demo = shared, labelled demo persona; guest = anonymous, read-only. */
+export type UserKind = 'account' | 'demo' | 'guest';
+
 export interface User {
   id: string;
   name: string;
   demo: boolean;
+  kind?: UserKind;
+  email?: string;
 }
 
 /** Public report record. Private fields live in PrivateDetails and are never serialised to other users. */

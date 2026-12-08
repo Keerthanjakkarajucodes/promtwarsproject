@@ -38,7 +38,11 @@ describe('TRACE API', () => {
 
   it('rejects unauthenticated writes and invalid input', async () => {
     expect((await request(app).post('/api/reports').send({})).status).toBe(401);
-    const auth = await session(app);
+    const guest = await session(app);
+    const blocked = await request(app).post('/api/reports').set('Authorization', guest).send({ type: 'lost', title: 'x' });
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.error.code).toBe('sign_in_required');
+    const auth = await session(app, 'meera');
     const res = await request(app).post('/api/reports').set('Authorization', auth).send({ type: 'lost', title: 'x' });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('invalid_input');

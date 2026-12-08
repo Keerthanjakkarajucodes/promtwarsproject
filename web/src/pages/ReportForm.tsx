@@ -1,3 +1,4 @@
+import { SignInGate } from '../components/SignInGate';
 import { AlertCircle, Camera, Check, Lock, Sparkles, X, Loader2 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -44,7 +45,7 @@ function Field({ id, label, helper, error, children, optional }: { id: string; l
 export function ReportForm() {
   const { type } = useParams<{ type: ReportType }>();
   if (type !== 'lost' && type !== 'found') return <NotFound />;
-  return <ReportFormInner key={type} type={type} />;
+  return <SignInGate action={type === 'lost' ? 'report a lost item' : 'report a found item'}><ReportFormInner key={type} type={type} /></SignInGate>;
 }
 
 function ReportFormInner({ type }: { type: ReportType }) {

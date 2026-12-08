@@ -15,6 +15,9 @@ const DAY = 86_400_000;
 export const MAX_CANDIDATES = 5;
 const MAX_ZONE_DISTANCE = 450;
 
+/** Demo personas and real people are kept apart: their reports are never matched with each other. */
+export const realmOf = (ownerId: string) => (ownerId.startsWith('u_demo_') ? 'demo' : 'live');
+
 export function categoriesCompatible(a: Category, b: Category): boolean {
   return a === b || (RELATED[a]?.includes(b) ?? false) || a === 'other' || b === 'other';
 }
@@ -32,6 +35,7 @@ export function prefilter(subject: Report, pool: Report[], limit = MAX_CANDIDATE
     .filter((r) => r.id !== subject.id && r.type === opposite)
     .filter((r) => r.status !== 'recovered' && r.status !== 'closed')
     .filter((r) => r.ownerId !== subject.ownerId)
+    .filter((r) => realmOf(r.ownerId) === realmOf(subject.ownerId))
     .filter((r) => categoriesCompatible(subject.category, r.category))
     .filter((r) => {
       const foundEnd = Date.parse(found(r).timeTo);

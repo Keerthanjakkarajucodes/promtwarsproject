@@ -7,6 +7,7 @@ import { initials, timeAgo } from '../lib/format';
 import type { Notification } from '../lib/types';
 import { LogoMark } from './Logo';
 import { Spinner } from './Bits';
+import { HelpChat } from './HelpChat';
 
 function useClickOutside(ref: React.RefObject<HTMLElement | null>, onOut: () => void, active: boolean) {
   useEffect(() => {
@@ -92,41 +93,69 @@ function Bellpopover() {
   );
 }
 
-function PersonaMenu() {
-  const { user, switchPersona } = useApp();
+function AccountMenu() {
+  const { user, switchPersona, signOut, accountsEnabled } = useApp();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
+  const location = useLocation();
   useClickOutside(ref, () => setOpen(false), open);
   if (!user) return null;
+  const kind = user.kind ?? (user.demo ? 'demo' : 'guest');
   const choose = async (p: 'aanya' | 'ravi' | 'meera' | 'guest') => {
     setOpen(false);
     await switchPersona(p);
   };
+  const goSignIn = (mode?: 'signup') => {
+    setOpen(false);
+    const next = location.pathname.startsWith('/signin') ? '/my-reports' : location.pathname + location.search;
+    navigate(`/signin?${mode ? 'mode=signup&' : ''}next=${encodeURIComponent(next)}`);
+  };
   const personas = [
-    { key: 'aanya' as const, name: 'Aanya S.', role: 'Demo owner: lost AirPods' },
-    { key: 'ravi' as const, name: 'Ravi K.', role: 'Demo finder' },
+    { key: 'aanya' as const, name: 'Aanya S.', role: 'Lost AirPods (owner)' },
+    { key: 'ravi' as const, name: 'Ravi K.', role: 'Found items (finder)' },
     { key: 'meera' as const, name: 'Meera P.', role: 'Another student' },
   ];
+  const status = kind === 'account' ? 'Signed in' : kind === 'demo' ? 'Demo person' : 'Browsing as guest';
   return (
-    <div ref={ref} style={{ position: 'relative' }}>
-      <button className="icon-btn" style={{ width: 'auto', padding: '0 4px', gap: 8, display: 'inline-flex' }} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} aria-label={`Account: ${user.name}. Switch demo person`}>
-        <span className="avatar" aria-hidden="true">{initials(user.name)}</span>
+    <div ref={ref} style={{ position: 'relative' }} className="account-chip">
+      {kind !== 'account' && accountsEnabled && (
+        <button className="btn btn-secondary btn-sm hide-mobile" onClick={() => goSignIn()}>Sign in</button>
+      )}
+      <button className="icon-btn" style={{ width: 'auto', padding: '0 4px', gap: 8, display: 'inline-flex' }} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} aria-label={`Account menu. ${status}${kind === 'guest' ? '' : `: ${user.name}`}`}>
+        <span className={`avatar ${kind === 'demo' ? 'avatar-demo' : ''}`} aria-hidden="true">{kind === 'guest' ? '?' : initials(user.name)}</span>
       </button>
       {open && (
-        <div className="popover menu" role="menu" aria-label="Use TRACE as">
-          <div className="label quiet" style={{ padding: '8px 12px' }}>Use TRACE as</div>
+        <div className="popover menu" role="menu" aria-label="Account">
+          <div style={{ padding: '10px 12px' }}>
+            <div className="row" style={{ gap: 8 }}>
+              <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{kind === 'guest' ? 'Guest' : user.name}</span>
+              {kind === 'demo' && <span className="tag tag-demo">Demo</span>}
+            </div>
+            <span className="body-sm quiet" style={{ display: 'block' }}>
+              {kind === 'account' ? user.email ?? 'Signed in' : kind === 'demo' ? 'Shared demo person, not a real account' : 'Sign in to report items and claim leads'}
+            </span>
+          </div>
+          {kind === 'account' ? (
+            <button role="menuitem" className="menu-item" onClick={async () => { setOpen(false); await signOut(); navigate('/'); }}>Sign out</button>
+          ) : accountsEnabled ? (
+            <>
+              <button role="menuitem" className="menu-item" onClick={() => goSignIn()}>Sign in</button>
+              <button role="menuitem" className="menu-item" onClick={() => goSignIn('signup')}>Create account</button>
+            </>
+          ) : null}
+          <div className="menu-sep" />
+          <div className="label quiet" style={{ padding: '8px 12px' }}>Explore the demo <span className="tag tag-demo" style={{ marginLeft: 6 }}>Sample data</span></div>
           {personas.map((p) => (
-            <button key={p.key} role="menuitemradio" aria-checked={user.name === p.name} className="menu-item" onClick={() => choose(p.key)}>
-              <span className="avatar" aria-hidden="true">{initials(p.name)}</span>
+            <button key={p.key} role="menuitemradio" aria-checked={kind === 'demo' && user.name === p.name} className="menu-item" onClick={() => choose(p.key)}>
+              <span className="avatar avatar-demo" aria-hidden="true">{initials(p.name)}</span>
               <span><span style={{ display: 'block', color: 'var(--text-primary)' }}>{p.name}</span><span className="body-sm quiet">{p.role}</span></span>
             </button>
           ))}
-          <div className="menu-sep" />
-          <button role="menuitemradio" aria-checked={!user.demo} className="menu-item" onClick={() => choose('guest')}>
-            <span className="avatar" aria-hidden="true">+</span>
-            <span><span style={{ display: 'block', color: 'var(--text-primary)' }}>New guest</span><span className="body-sm quiet">Start fresh as yourself</span></span>
-          </button>
-          <p className="body-sm quiet" style={{ padding: '8px 12px' }}>Demo people let one device play both owner and finder.</p>
+          {kind === 'demo' && (
+            <button role="menuitem" className="menu-item" onClick={() => choose('guest')}>Leave the demo</button>
+          )}
+          <p className="body-sm quiet" style={{ padding: '8px 12px', maxWidth: 280 }}>{kind === 'account' ? 'Choosing a demo person signs you out first.' : 'Demo people let one device play both owner and finder.'}</p>
         </div>
       )}
     </div>
@@ -191,7 +220,7 @@ export function Layout() {
           <div className="topbar-actions">
             <Link to="/discover" className="icon-btn show-mobile" aria-label="Search items"><Search size={20} aria-hidden="true" /></Link>
             <Bellpopover />
-            <PersonaMenu />
+            <AccountMenu />
             <ReportMenu />
           </div>
         </div>
@@ -232,6 +261,7 @@ export function Layout() {
         <NavLink to="/my-reports"><FolderOpen size={22} aria-hidden="true" />My Reports</NavLink>
       </nav>
 
+      <HelpChat />
       <Toasts />
       {waking && (
         <div className="waking toast" role="status">
