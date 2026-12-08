@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/createApp.js';
 import { issueToken, publicName, verifyToken, type IdTokenVerifier } from '../src/auth.js';
 import { MemoryStore } from '../src/store/memoryStore.js';
 

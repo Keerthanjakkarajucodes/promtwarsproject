@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/createApp.js';
 import { MemoryStore } from '../src/store/memoryStore.js';
 
 // AI is disabled in tests (no GEMINI_API_KEY), so the rule-based fallbacks are exercised.

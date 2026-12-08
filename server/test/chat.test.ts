@@ -1,7 +1,7 @@
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AiUnavailableError } from '../src/ai/gemini.js';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/createApp.js';
 import { detectSearch, SYSTEM, type ChatAi } from '../src/help/chat.js';
 import { FAQ, rankFaq } from '../src/help/faq.js';
 import { MemoryStore } from '../src/store/memoryStore.js';
