@@ -17,7 +17,7 @@ export const FAQ: FaqEntry[] = [
     id: 'report-found',
     question: 'How do I report a found item?',
     keywords: ['found', 'find', 'picked', 'hand', 'in', 'report', 'turn'],
-    answer: 'Choose "Report" and then "I found something". A photo is required for found items. Describe what is visible, choose the approximate area and time, and add at least two private details only the owner would know (for example what is inside, or a sticker). Those private details are never shown publicly and are used to check claims.',
+    answer: 'Choose "Report" and then "I found something", or open a lost report that looks like the item and choose "I found this" to start with its details filled in. A photo is required for found items. Describe what is visible, choose the approximate area and time, and add at least two private details only the owner would know (for example what is inside, or a sticker). Those private details are never shown publicly and are used to check claims.',
     link: { label: 'Report a found item', to: '/report/found' },
   },
   {
@@ -30,7 +30,7 @@ export const FAQ: FaqEntry[] = [
     id: 'prove-ownership',
     question: 'How do I prove that an item is mine?',
     keywords: ['prove', 'ownership', 'verify', 'verification', 'claim', 'mine', 'questions', 'owner'],
-    answer: 'Open the lead in your Match Inbox and choose "This might be mine". TRACE asks a few category-specific questions, such as what is inside a bag or what is on the lock screen wallpaper. Your answers are compared with the private details the finder recorded and then shown to the finder, who approves or declines. TRACE never asks for passwords, PINs, OTPs, unlock codes or full ID numbers. If the answers are unclear, the finder reviews them manually; nothing is rejected automatically.',
+    answer: 'Open the found report and choose "This is mine", or open a lead in your Match Inbox and choose "This might be mine". TRACE asks a few category-specific questions, such as what is inside a bag or what is on the lock screen wallpaper. Your answers are compared with the private details the finder recorded and then shown to the finder, who can approve, ask you one more question, or decline. A good AI comparison never approves a claim on its own. TRACE never asks for passwords, PINs, OTPs, unlock codes or full ID numbers. If the answers are unclear, the finder reviews them manually; nothing is rejected automatically.',
   },
   {
     id: 'contact-recovery',

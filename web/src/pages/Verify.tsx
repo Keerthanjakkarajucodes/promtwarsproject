@@ -45,14 +45,16 @@ export function Verify() {
     );
   }
 
-  const q = v.questions[idx];
-  const last = idx === v.questions.length - 1;
+  // After the finder asks for more information, only the new question(s) are asked; earlier answers are kept.
+  const pending = v.questions.filter((x) => !v.answers?.[x.id]);
+  const q = pending[Math.min(idx, pending.length - 1)];
+  const last = idx >= pending.length - 1;
   const set = (val: string) => setAnswers((a) => ({ ...a, [q.id]: val }));
   const submit = async () => {
     setBusy(true);
     setErr(null);
     try {
-      await api.answer(v.id, Object.fromEntries(v.questions.map((x) => [x.id, (answers[x.id] ?? '').trim() || "I don't know"])));
+      await api.answer(v.id, Object.fromEntries(pending.map((x) => [x.id, (answers[x.id] ?? '').trim() || "I don't know"])));
       toast('Answers sent to the finder.', 'success');
       reload();
     } catch (e) {
@@ -77,6 +79,12 @@ export function Verify() {
         <Lock size={18} aria-hidden="true" />
         <div>The finder wrote private details about this item. Answer from memory. Your answers are compared with theirs and shown only to the finder. Never type passwords, PINs, OTPs or ID numbers.</div>
       </div>
+      {v.finderNote && (
+        <div className="banner banner-info" style={{ marginBottom: 16 }} role="status">
+          <CircleHelp size={18} aria-hidden="true" />
+          <div><strong>The finder asked for more information.</strong> Your earlier answers are kept; just answer the new question below.</div>
+        </div>
+      )}
       {data.demoHints && (
         <details className="card card-pad" style={{ marginBottom: 16 }}>
           <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Demo hint (sample data only)</summary>
@@ -84,7 +92,7 @@ export function Verify() {
         </details>
       )}
       <form className="card question-card form-grid" onSubmit={(e) => { e.preventDefault(); go(); }}>
-        <div className="spread"><span className="progress-text" aria-live="polite">Question {idx + 1} of {v.questions.length}</span>{v.attempts > 0 && <span className="body-sm quiet">Attempt {v.attempts + 1} of 2</span>}</div>
+        <div className="spread"><span className="progress-text" aria-live="polite">Question {idx + 1} of {pending.length}</span>{v.moreInfoCount ? <span className="body-sm quiet">Follow-up from the finder</span> : null}</div>
         <div className="field">
           <h2 className="h2" tabIndex={-1} ref={headingRef} style={{ outline: 'none' }}><label htmlFor={`ans-${q.id}`}>{q.prompt}</label></h2>
           <textarea id={`ans-${q.id}`} className="textarea" maxLength={300} value={answers[q.id] ?? ''} onChange={(e) => set(e.target.value)} placeholder="Describe what you remember" />
@@ -112,7 +120,14 @@ export function Review() {
   const { user, toast, refreshUnread } = useApp();
   const navigate = useNavigate();
   const { data, error, loading, reload } = useAsync(() => api.verification(id), [id, user?.id]);
-  const [busy, setBusy] = useState<null | 'approve' | 'decline'>(null);
+  const [busy, setBusy] = useState<null | 'approve' | 'decline' | 'more_info'>(null);
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    document.body.classList.add('has-sticky');
+    return () => document.body.classList.remove('has-sticky');
+  }, []);
+  const [ask, setAsk] = useState('');
+  const [askErr, setAskErr] = useState<string | null>(null);
 
   if (error instanceof ApiError && error.status === 404) return <NotFound />;
   if (error) return <div className="container page"><ErrorState message={error.message} onRetry={reload} /></div>;
@@ -121,15 +136,28 @@ export function Review() {
   const v = data.verification;
   if (v.finderId !== user?.id) return <div className="container page narrow"><div className="card card-pad stack"><h1 className="h2">Only the finder can review this claim</h1><p className="muted">If you’re using the demo, switch to Ravi K. from the avatar menu.</p></div></div>;
 
-  const decide = async (d: 'approve' | 'decline') => {
+  const decide = async (d: 'approve' | 'decline' | 'more_info') => {
+    if (d === 'more_info' && ask.trim().length < 5) {
+      setAskErr('Write the question you want the claimant to answer.');
+      return;
+    }
     setBusy(d);
     try {
-      await api.decide(v.id, d);
-      toast(d === 'approve' ? 'Approved. Now agree a handover point.' : 'Declined. The owner has been told kindly.', 'success');
+      await api.decide(v.id, d, d === 'more_info' ? ask.trim() : undefined);
       refreshUnread();
+      if (d === 'more_info') {
+        toast('Question sent. You’ll be notified when they answer.', 'success');
+        setAsking(false);
+        setAsk('');
+        reload();
+        return;
+      }
+      toast(d === 'approve' ? 'Approved. Now agree a handover point.' : 'Declined. The owner has been told kindly.', 'success');
       navigate(`/inbox?match=${v.matchId}`);
     } catch (e) {
-      toast(e instanceof ApiError ? e.message : 'Could not save your decision.', 'error');
+      const msg = e instanceof ApiError ? e.message : 'Could not save your decision.';
+      if (d === 'more_info') setAskErr(msg);
+      else toast(msg, 'error');
     } finally {
       setBusy(null);
     }
@@ -145,7 +173,7 @@ export function Review() {
         <p className="muted">Someone claimed the {data.found.title.toLowerCase()} you found. Here’s how their answers compare with your private notes.</p>
       </div>
       {v.status === 'awaiting_answers' ? (
-        <div className="card card-pad stack"><h2 className="h3">Waiting for answers</h2><p className="muted body-sm">The claimant hasn’t answered yet. You’ll get a notification.</p></div>
+        <div className="card card-pad stack"><h2 className="h3">Waiting for answers</h2><p className="muted body-sm">{v.finderNote ? `You asked: “${v.finderNote}”. ` : ''}The claimant hasn’t answered yet. You’ll get a notification.</p></div>
       ) : (
         <>
           <div className="card card-pad" style={{ marginBottom: 16 }}>
@@ -169,9 +197,24 @@ export function Review() {
             </div>
           </div>
           <div className="banner banner-warn" style={{ marginBottom: 16 }}><AlertCircle size={18} aria-hidden="true" /><div>TRACE can’t prove ownership. Approve only if you’re confident. You can still check in person at the handover.</div></div>
+          {v.status === 'awaiting_review' && asking && (
+            <div className="card card-pad form-grid" style={{ marginBottom: 16 }}>
+              <div className="field">
+                <label htmlFor="ask-more">What else would you like to know?</label>
+                <textarea id="ask-more" className="textarea" maxLength={200} value={ask} onChange={(e) => { setAsk(e.target.value); setAskErr(null); }} aria-invalid={Boolean(askErr)} aria-describedby="ask-more-help" placeholder="e.g. What is written on the sticker inside the front pocket?" />
+                {askErr ? <span className="error" id="ask-more-help" role="alert"><AlertCircle size={14} aria-hidden="true" style={{ marginTop: 2 }} />{askErr}</span>
+                  : <span className="helper" id="ask-more-help">Ask about appearance, contents or marks. Never ask for passwords, PINs, OTPs or ID numbers.</span>}
+              </div>
+              <div className="row" style={{ gap: 8 }}>
+                <button className="btn btn-primary" onClick={() => decide('more_info')} disabled={busy !== null}>{busy === 'more_info' ? 'Sending…' : 'Send question'}</button>
+                <button className="btn btn-ghost" onClick={() => { setAsking(false); setAskErr(null); }}>Cancel</button>
+              </div>
+            </div>
+          )}
           {v.status === 'awaiting_review' ? (
-            <div className="sticky-actions">
+            <div className="sticky-actions review-actions">
               <button className="btn btn-danger btn-lg" onClick={() => decide('decline')} disabled={busy !== null}>{busy === 'decline' ? 'Declining…' : 'Decline'}</button>
+              {(v.moreInfoCount ?? 0) < 2 && !asking && <button className="btn btn-secondary btn-lg" onClick={() => setAsking(true)} disabled={busy !== null}>Ask for more info</button>}
               <button className="btn btn-primary btn-lg" onClick={() => decide('approve')} disabled={busy !== null}><Check size={18} aria-hidden="true" />{busy === 'approve' ? 'Approving…' : 'Approve handover'}</button>
             </div>
           ) : <Link to={`/inbox?match=${v.matchId}`} className="btn btn-primary">{v.status === 'approved' ? 'Go to handover' : 'Back to inbox'}</Link>}

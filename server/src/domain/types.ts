@@ -50,6 +50,8 @@ export interface Report {
   ownerId: string;
   ownerName: string;
   demo: boolean;
+  /** A private lost report created only to hold a direct claim; hidden from public lists and matching. */
+  claimOnly?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -91,6 +93,8 @@ export interface Match {
   status: MatchStatus;
   verificationId?: string;
   handoff?: Handoff;
+  /** True when the owner claimed a found report directly ("This is mine") instead of via an AI lead. */
+  direct?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -116,12 +120,15 @@ export interface Verification {
   summary?: 'strong' | 'mixed' | 'low';
   gradedBy?: 'ai' | 'rules';
   attempts: number;
+  /** The finder's latest request for more information (shown to the claimant). */
+  finderNote?: string;
+  moreInfoCount?: number;
   status: VerificationStatus;
   createdAt: string;
   updatedAt: string;
 }
 
-export type NotificationType = 'lead' | 'verification_requested' | 'verification_ready' | 'approved' | 'declined' | 'handoff' | 'recovered';
+export type NotificationType = 'lead' | 'verification_requested' | 'verification_ready' | 'approved' | 'declined' | 'handoff' | 'recovered' | 'more_info';
 
 export interface Notification {
   id: string;

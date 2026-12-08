@@ -1,7 +1,7 @@
 import { SignInGate } from '../components/SignInGate';
 import { AlertCircle, Camera, Check, Lock, Sparkles, X, Loader2 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ItemArt } from '../components/ItemArt';
 import { Spinner } from '../components/Bits';
 import { api, ApiError, type ImagePayload } from '../lib/api';
@@ -70,6 +70,22 @@ function ReportFormInner({ type }: { type: ReportType }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const uid = useId();
   const isFound = type === 'found';
+  const [params] = useSearchParams();
+  const fromId = isFound ? params.get('from') : null;
+  const [prefilledFrom, setPrefilledFrom] = useState<string | null>(null);
+
+  // "I found this" on a lost report: prefill only the category, item name and area (fields still empty).
+  // The finder still describes what they actually see and adds their own photo and private details.
+  useEffect(() => {
+    if (!fromId) return;
+    let cancelled = false;
+    api.report(fromId).then(({ report }) => {
+      if (cancelled || report.type !== 'lost') return;
+      setDraft((d) => ({ ...d, category: d.category || report.category, title: d.title || report.title, zoneId: d.zoneId || report.zoneId }));
+      setPrefilledFrom(report.code);
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [fromId]);
 
   useEffect(() => { sessionStorage.setItem(draftKey, JSON.stringify(draft)); }, [draft, draftKey]);
   useEffect(() => {
@@ -221,6 +237,9 @@ function ReportFormInner({ type }: { type: ReportType }) {
           </ol>
           <form className="card card-pad card-pad-lg form-grid" noValidate onSubmit={(e) => { e.preventDefault(); if (step < 2) next(); else submit(); }}>
             <h2 className="h2" tabIndex={-1} ref={headingRef} style={{ outline: 'none' }}>{STEPS[step]}</h2>
+            {prefilledFrom && step === 0 && (
+              <div className="banner banner-violet" role="status"><Sparkles size={18} aria-hidden="true" /><div>Category, name and area are filled in from lost report {prefilledFrom}. Describe what you actually see and add your own photo. TRACE will check whether it matches.</div></div>
+            )}
             {errorList.length > 0 && (
               <div className="error-summary" role="alert" tabIndex={-1} ref={summaryRef}>
                 <strong>Please fix {errorList.length === 1 ? 'this' : `these ${errorList.length}`} before continuing:</strong>

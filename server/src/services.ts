@@ -1,7 +1,7 @@
 import { compareAgent, gradeAgent, intakeAgent } from './ai/agents.js';
 import type { ImagePart } from './ai/gemini.js';
-import { prefilter } from './domain/prefilter.js';
-import { bandFor, placeEvidence, scoreEvidence, timeEvidence } from './domain/scoring.js';
+import { prefilter, realmOf } from './domain/prefilter.js';
+import { bandFor, descriptionEvidenceRules, placeEvidence, scoreEvidence, timeEvidence } from './domain/scoring.js';
 import type {
   AgentEvent, AgentName, Attributes, Category, Match, Notification, NotificationType, PrivateDetails, Report, ReportStatus, ReportType, User, Verification,
 } from './domain/types.js';
@@ -166,6 +166,54 @@ export class TraceService {
   }
 
   // ---------- verification ----------
+  /**
+   * "This is mine" on a found report. Reuses the normal match → verification flow:
+   * links the claimant's own open lost report of the same category if they have one,
+   * otherwise creates a private, claim-only lost report to hold the case.
+   * Never approves anything: the finder still reviews the answers.
+   */
+  async claimFound(user: User, foundId: string) {
+    const found = await this.getReport(foundId);
+    if (found.type !== 'found') throw new HttpError(400, 'Only found items can be claimed. If you found this item, report it as found.', 'not_claimable');
+    if (found.ownerId === user.id) throw new HttpError(403, 'You reported this item as found, so you can’t claim it.', 'forbidden');
+    if (!['open', 'possible_match', 'verification_requested'].includes(found.status)) throw new HttpError(409, 'This item is no longer available to claim.', 'conflict');
+    if (realmOf(found.ownerId) !== realmOf(user.id)) throw new HttpError(403, 'Demo people and real accounts can’t claim each other’s items.', 'realm');
+
+    const mine = await this.store.list('matches', (m) => m.foundId === foundId && m.ownerId === user.id);
+    const active = mine.find((m) => m.status === 'suggested' || m.status === 'verifying');
+    if (active) return this.claim(user, active.id);
+    if (mine.some((m) => m.status === 'declined')) throw new HttpError(409, 'The finder already reviewed your claim for this item and couldn’t confirm it.', 'conflict');
+    if (mine.some((m) => m.status === 'approved' || m.status === 'handoff' || m.status === 'recovered')) throw new HttpError(409, 'Your claim for this item was already approved. Check your Match Inbox.', 'conflict');
+
+    const ts = now();
+    const ownLost = (await this.store.list('reports', (r) => r.ownerId === user.id && r.type === 'lost' && r.category === found.category && (r.status === 'open' || r.status === 'possible_match')))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    let lost = ownLost;
+    if (!lost) {
+      const id = newId('rp');
+      lost = {
+        id, code: caseCode(), type: 'lost', category: found.category, title: found.title,
+        description: `Ownership claim for found item ${found.code}. Details are checked privately.`,
+        zoneId: found.zoneId, timeFrom: found.timeFrom, timeTo: found.timeTo, attributes: {}, attributesSource: 'user',
+        status: 'open', ownerId: user.id, ownerName: user.name, demo: false, claimOnly: true, createdAt: ts, updatedAt: ts,
+      };
+      await this.store.put('reports', lost);
+      await this.store.put('privateDetails', { id, ownerId: user.id, answers: {} });
+    }
+    const evidence = lost.claimOnly
+      ? (['photo', 'description', 'time', 'place'] as const).map((signal) => ({ signal, level: 'unknown' as const, reason: 'Claimed directly from the found report; not compared.' }))
+      : [{ signal: 'photo' as const, level: 'unknown' as const, reason: 'Claimed directly; photos not compared.' }, descriptionEvidenceRules(lost, found), timeEvidence(lost, found), placeEvidence(lost, found)];
+    const score = lost.claimOnly ? 0 : scoreEvidence(evidence);
+    const match: Match = {
+      id: newId('mt'), lostId: lost.id, foundId: found.id, ownerId: user.id, finderId: found.ownerId, score, band: bandFor(score) ?? 'weak', evidence,
+      uncertainty: 'The owner claimed this item directly. Only the private questions and the finder’s review decide ownership.',
+      source: 'rules', status: 'suggested', direct: true, createdAt: ts, updatedAt: ts,
+    };
+    await this.store.put('matches', match);
+    await this.log([lost.id, found.id], 'coordinator', 'Someone said “This is mine” on the found report. Starting private verification.');
+    return this.claim(user, match.id);
+  }
+
   async claim(user: User, matchId: string) {
     const m = await this.getMatch(matchId);
     if (m.ownerId !== user.id) throw new HttpError(403, 'Only the person who reported the lost item can claim this lead.', 'forbidden');
@@ -200,12 +248,13 @@ export class TraceService {
     const v = await this.getVerification(user, id);
     if (v.claimantId !== user.id) throw new HttpError(403, 'Only the claimant can answer.', 'forbidden');
     if (v.status !== 'awaiting_answers') throw new HttpError(409, 'These answers were already submitted.', 'conflict');
-    if (v.attempts >= 2) throw new HttpError(429, 'No attempts left. The finder will review.', 'attempts');
+    if (v.attempts >= 2 + (v.moreInfoCount ?? 0)) throw new HttpError(429, 'No attempts left. The finder will review.', 'attempts');
     if (Object.values(answers).some(looksLikeSecret)) throw new HttpError(400, 'Please do not include passwords, PINs, OTPs or ID numbers in answers.', 'secret_detected');
     const m = await this.getMatch(v.matchId);
     const priv = await this.store.get('privateDetails', m.foundId);
-    const { grades, source } = await gradeAgent(v.questions, priv?.answers ?? {}, answers);
-    v.answers = answers;
+    const merged = { ...(v.answers ?? {}), ...answers };
+    const { grades, source } = await gradeAgent(v.questions, priv?.answers ?? {}, merged);
+    v.answers = merged;
     v.grades = grades;
     v.gradedBy = source;
     v.summary = summarise(grades);
@@ -220,12 +269,27 @@ export class TraceService {
     return v;
   }
 
-  async decide(user: User, id: string, decision: 'approve' | 'decline') {
+  async decide(user: User, id: string, decision: 'approve' | 'decline' | 'more_info', note?: string) {
     const v = await this.getVerification(user, id);
     if (v.finderId !== user.id) throw new HttpError(403, 'Only the finder can decide.', 'forbidden');
     if (v.status !== 'awaiting_review') throw new HttpError(409, 'This claim is not waiting for review.', 'conflict');
     const m = await this.getMatch(v.matchId);
     const lost = await this.getReport(m.lostId);
+    if (decision === 'more_info') {
+      const ask = (note ?? '').trim();
+      if (ask.length < 5) throw new HttpError(400, 'Tell the claimant what else you would like to know.', 'invalid_input');
+      if (looksLikeSecret(ask)) throw new HttpError(400, 'Don’t ask for passwords, PINs, OTPs or ID numbers.', 'secret_detected');
+      if ((v.moreInfoCount ?? 0) >= 2) throw new HttpError(409, 'You’ve already asked for more information twice. Please approve or decline.', 'conflict');
+      v.moreInfoCount = (v.moreInfoCount ?? 0) + 1;
+      v.finderNote = ask;
+      v.questions = [...v.questions, { id: `more_${v.moreInfoCount}`, prompt: ask }];
+      v.status = 'awaiting_answers';
+      v.updatedAt = now();
+      await this.store.put('verifications', v);
+      await this.log([m.lostId, m.foundId], 'coordinator', 'Finder asked the claimant for more information.');
+      await this.notify(m.ownerId, 'more_info', 'The finder has one more question', 'Answer it to continue your claim. Your earlier answers are kept.', `/verify/${v.id}`);
+      return { verification: v, match: m };
+    }
     v.status = decision === 'approve' ? 'approved' : 'declined';
     v.updatedAt = now();
     await this.store.put('verifications', v);
@@ -236,7 +300,8 @@ export class TraceService {
       await this.log([m.lostId, m.foundId], 'coordinator', 'Finder approved the claim. Waiting for a handover time and place.');
       await this.notify(m.ownerId, 'approved', 'The finder approved your claim', `Pick a handover point for your ${lost.title.toLowerCase()}.`, `/inbox?match=${m.id}`);
     } else {
-      await this.setStatus(m.lostId, 'open');
+      // A claim-only placeholder has nothing left to match, so it closes; a real lost report reopens.
+      await this.setStatus(m.lostId, lost.claimOnly ? 'closed' : 'open');
       await this.setStatus(m.foundId, 'open');
       await this.log([m.lostId, m.foundId], 'coordinator', 'Finder declined the claim. Both reports are open again.');
       await this.notify(m.ownerId, 'declined', 'The finder could not confirm this lead', 'Your report stays open and TRACE keeps looking.', `/items/${lost.id}`);

@@ -47,7 +47,10 @@ export const SessionSchema = z.object({
 });
 
 export const AnswersSchema = z.object({ answers: z.record(z.string().max(40), z.string().trim().max(300)) });
-export const DecisionSchema = z.object({ decision: z.enum(['approve', 'decline']) });
+export const DecisionSchema = z.object({
+  decision: z.enum(['approve', 'decline', 'more_info']),
+  note: z.string().trim().max(200).optional(),
+}).refine((d) => d.decision !== 'more_info' || (d.note && d.note.length >= 5), { message: 'Tell the claimant what else you would like to know.', path: ['note'] });
 export const HandoffSchema = z.object({ zoneId: z.enum(HANDOVER_ZONES as [string, ...string[]]), time: isoDate, note: z.string().trim().max(140).optional() });
 
 export const SearchSchema = z.object({

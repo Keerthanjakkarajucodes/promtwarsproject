@@ -7,7 +7,7 @@ import { AgentTimeline } from '../components/Timeline';
 import { api, ApiError } from '../lib/api';
 import { useApp } from '../lib/app-context';
 import { CATEGORY_LABEL, windowLabel } from '../lib/format';
-import type { Match } from '../lib/types';
+import type { Match, Report } from '../lib/types';
 import { useAsync } from '../lib/useAsync';
 import { NotFound } from './Misc';
 
@@ -93,13 +93,7 @@ export function ItemDetail() {
               </dl>
             </div>
           )}
-          {!isOwner && report.status !== 'recovered' && report.status !== 'closed' && (
-            <div className="card card-pad" style={{ marginTop: 24 }}>
-              <p className="h3">{report.type === 'found' ? 'Is this yours?' : 'Have you found this?'}</p>
-              <p className="body-sm muted" style={{ marginTop: 4 }}>{report.type === 'found' ? 'Report what you lost. TRACE compares it with this item and, if it’s a lead, you can prove it’s yours privately.' : 'Report it as found. TRACE will check whether it matches and let the owner verify.'}</p>
-              <Link to={`/report/${report.type === 'found' ? 'lost' : 'found'}`} className="btn btn-primary" style={{ marginTop: 16 }}>{report.type === 'found' ? 'Report my lost item' : 'Report it as found'}</Link>
-            </div>
-          )}
+          {!isOwner && <VisitorAction report={report} onClaimed={reload} />}
           {isOwner && report.status !== 'closed' && report.status !== 'recovered' && (
             <CloseReport id={report.id} onClosed={reload} />
           )}
@@ -140,6 +134,59 @@ export function ItemDetail() {
           )}
         </section>
       </div>
+    </div>
+  );
+}
+
+const CLAIMABLE = ['open', 'possible_match', 'verification_requested'];
+
+/**
+ * The action a visitor (not the reporter) sees. Chosen from the report's type and status:
+ * a Found report offers "This is mine"; a Lost report offers "I found this". Never the other way round.
+ */
+export function VisitorAction({ report, onClaimed }: { report: Report; onClaimed?: () => void }) {
+  const { user, toast } = useApp();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [busy, setBusy] = useState(false);
+  if (!CLAIMABLE.includes(report.status)) {
+    if (report.status === 'handoff_arranged') return <div className="card card-pad" style={{ marginTop: 24 }}><p className="body-sm muted">This item is being returned to someone who proved it was theirs.</p></div>;
+    return null;
+  }
+  const kind = user?.kind ?? (user?.demo ? 'demo' : 'guest');
+
+  if (report.type === 'found') {
+    const claim = async () => {
+      if (kind === 'guest') {
+        navigate(`/signin?next=${encodeURIComponent(location.pathname)}`);
+        return;
+      }
+      setBusy(true);
+      try {
+        const { verification } = await api.claimFound(report.id);
+        onClaimed?.();
+        navigate(`/verify/${verification.id}`);
+      } catch (err) {
+        toast(err instanceof ApiError ? err.message : 'Could not start verification.', 'error');
+      } finally {
+        setBusy(false);
+      }
+    };
+    return (
+      <div className="card card-pad" style={{ marginTop: 24 }}>
+        <p className="h3">Is this yours?</p>
+        <p className="body-sm muted" style={{ marginTop: 4 }}>Answer a few private questions about it. Only the finder sees your answers, and the finder decides.</p>
+        <button className="btn btn-primary" style={{ marginTop: 16 }} onClick={claim} disabled={busy}>{busy ? 'Preparing questions…' : 'This is mine'}</button>
+        {kind === 'guest' && <p className="body-sm quiet" style={{ marginTop: 8 }}>You’ll be asked to sign in first.</p>}
+      </div>
+    );
+  }
+
+  return (
+    <div className="card card-pad" style={{ marginTop: 24 }}>
+      <p className="h3">Have you found this?</p>
+      <p className="body-sm muted" style={{ marginTop: 4 }}>Report it as found. TRACE checks whether it matches, and the owner proves it’s theirs privately.</p>
+      <Link to={`/report/found?from=${report.id}`} className="btn btn-primary" style={{ marginTop: 16 }}>I found this</Link>
     </div>
   );
 }

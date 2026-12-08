@@ -32,7 +32,7 @@ export function prefilter(subject: Report, pool: Report[], limit = MAX_CANDIDATE
   const found = (r: Report) => (subject.type === 'found' ? subject : r);
 
   return pool
-    .filter((r) => r.id !== subject.id && r.type === opposite)
+    .filter((r) => r.id !== subject.id && r.type === opposite && !r.claimOnly)
     .filter((r) => r.status !== 'recovered' && r.status !== 'closed')
     .filter((r) => r.ownerId !== subject.ownerId)
     .filter((r) => realmOf(r.ownerId) === realmOf(subject.ownerId))

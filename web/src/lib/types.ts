@@ -14,20 +14,20 @@ export interface Attributes { colour?: string; brand?: string; material?: string
 export interface Report {
   id: string; code: string; type: ReportType; category: Category; title: string; description: string; zoneId: string;
   timeFrom: string; timeTo: string; imageId?: string; attributes: Attributes; attributesSource: 'ai' | 'rules' | 'user';
-  status: ReportStatus; ownerId: string; ownerName: string; demo: boolean; createdAt: string; updatedAt: string;
+  status: ReportStatus; ownerId: string; ownerName: string; demo: boolean; claimOnly?: boolean; createdAt: string; updatedAt: string;
 }
 export interface Evidence { signal: EvidenceSignal; level: EvidenceLevel; reason: string }
 export interface Handoff { zoneId: string; time: string; note?: string; confirmedBy: string[] }
 export interface Match {
   id: string; lostId: string; foundId: string; ownerId: string; finderId: string; score: number; band: LeadBand; evidence: Evidence[];
   uncertainty: string; source: 'ai' | 'rules'; status: 'suggested' | 'verifying' | 'approved' | 'declined' | 'handoff' | 'recovered' | 'dismissed';
-  verificationId?: string; handoff?: Handoff; createdAt: string; updatedAt: string;
+  verificationId?: string; handoff?: Handoff; direct?: boolean; createdAt: string; updatedAt: string;
 }
 export type GradeLevel = 'consistent' | 'partly' | 'not_consistent' | 'unanswered';
 export interface Verification {
   id: string; matchId: string; claimantId: string; finderId: string; questions: { id: string; prompt: string }[];
   answers?: Record<string, string>; grades?: { questionId: string; level: GradeLevel; reason: string }[];
-  summary?: 'strong' | 'mixed' | 'low'; gradedBy?: 'ai' | 'rules'; attempts: number;
+  summary?: 'strong' | 'mixed' | 'low'; gradedBy?: 'ai' | 'rules'; attempts: number; finderNote?: string; moreInfoCount?: number;
   status: 'awaiting_answers' | 'awaiting_review' | 'approved' | 'declined'; createdAt: string; updatedAt: string;
 }
 export interface Notification { id: string; type: string; title: string; body: string; link: string; read: boolean; createdAt: string }

@@ -30,6 +30,7 @@ export const NOTIF_ICON: Record<string, ReactNode> = {
   declined: <Info size={16} aria-hidden="true" />,
   handoff: <Handshake size={16} aria-hidden="true" />,
   recovered: <PackageCheck size={16} aria-hidden="true" />,
+  more_info: <ShieldCheck size={16} aria-hidden="true" />,
 };
 
 export function NotificationList({ items, onNavigate }: { items: Notification[]; onNavigate?: () => void }) {

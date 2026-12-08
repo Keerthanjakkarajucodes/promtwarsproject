@@ -89,7 +89,7 @@ export function createApp(store: Store, options: AppOptions = {}) {
     const since = q.days ? Date.now() - q.days * 86_400_000 : 0;
     const words = q.q ? [...keywords(q.q)] : [];
     const list = await store.list('reports', (r) =>
-      r.status !== 'closed' &&
+      r.status !== 'closed' && !r.claimOnly &&
       (!q.type || r.type === q.type) && (!q.category || r.category === q.category) && (!q.zone || r.zoneId === q.zone) &&
       Date.parse(r.createdAt) >= since &&
       (words.length === 0 || words.every((w) => `${r.title} ${r.description} ${r.attributes.colour ?? ''} ${r.attributes.brand ?? ''} ${(r.attributes.marks ?? []).join(' ')}`.toLowerCase().includes(w))));
@@ -131,6 +131,12 @@ export function createApp(store: Store, options: AppOptions = {}) {
     return service.createReport(user, body);
   }));
 
+  // "This is mine" on a found report: starts private ownership verification for the signed-in claimant.
+  app.post('/api/reports/:id/claim', writeLimit, h(async (req) => {
+    const user = requireWriter(req);
+    const v = await service.claimFound(user, String(req.params.id));
+    return { verification: service.verificationView(user, v) };
+  }));
   app.post('/api/reports/:id/close', h(async (req) => ({ report: await service.closeReport(requireWriter(req), String(req.params.id)) })));
 
   app.get('/api/images/:id', async (req, res, next) => {
@@ -167,8 +173,8 @@ export function createApp(store: Store, options: AppOptions = {}) {
     return { verification: service.verificationView(user, await service.answer(user, String(req.params.id), answers)) };
   }));
   app.post('/api/verifications/:id/decision', writeLimit, h(async (req) => {
-    const { decision } = DecisionSchema.parse(req.body);
-    return service.decide(requireWriter(req), String(req.params.id), decision);
+    const { decision, note } = DecisionSchema.parse(req.body);
+    return service.decide(requireWriter(req), String(req.params.id), decision, note);
   }));
   app.post('/api/matches/:id/handoff', writeLimit, h(async (req) => {
     const body = HandoffSchema.parse(req.body);

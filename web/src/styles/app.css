@@ -184,6 +184,8 @@ h1, h2, h3, h4, p { margin: 0; }
 @media (max-width: 639px) {
   .sticky-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; margin: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: rgba(20, 18, 27, 0.96); backdrop-filter: blur(16px); border-top: 1px solid var(--border-subtle); }
   .sticky-actions .btn { flex: 1; }
+  .review-actions { flex-wrap: wrap; }
+  .review-actions .btn-primary { flex-basis: 100%; order: -1; }
   body.has-sticky .tabbar { display: none; }
 }
 

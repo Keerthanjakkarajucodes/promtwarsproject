@@ -45,7 +45,7 @@ export function detectSearch(text: string): { category?: Category; type?: Report
 }
 
 const zoneName = (id: string) => ZONES.find((z) => z.id === id)?.name ?? 'Campus';
-const OPEN = (r: Report) => r.status !== 'recovered' && r.status !== 'closed';
+const OPEN = (r: Report) => r.status !== 'recovered' && r.status !== 'closed' && !r.claimOnly;
 
 export function toPublicCard(r: Report): PublicReportCard {
   const summary = (r.attributes.summary || r.description).replace(/\s+/g, ' ').trim();

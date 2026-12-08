@@ -18,7 +18,7 @@ const SUGGESTIONS = [
 /** Shown when the help service can't be reached at all (offline or server asleep). */
 const OFFLINE_FAQ = [
   { q: 'Report an item', a: 'Choose Report, then “I lost something” or “I found something”.', to: '/report' },
-  { q: 'Leads and verification', a: 'Leads appear in your Match Inbox. Choose “This might be mine” to answer private questions; the finder decides.', to: '/inbox' },
+  { q: 'Leads and verification', a: 'On a found report choose “This is mine”, or use a lead in your Match Inbox, then answer private questions. The finder decides.', to: '/inbox' },
   { q: 'Privacy', a: 'Exact locations and verification answers are never public.', to: '/discover' },
 ];
 
