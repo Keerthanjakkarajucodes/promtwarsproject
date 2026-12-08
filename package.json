@@ -1,7 +1,7 @@
 {
   "name": "trace",
   "private": true,
-  "description": "TRACE: an agentic, privacy-first lost and found for campuses (PromptWars PS 01)",
+  "description": "TRACE: an agentic, privacy-first lost and found for campuses, public venues and events (PromptWars PS 01)",
   "scripts": {
     "install:all": "npm --prefix server install && npm --prefix web install",
     "dev:api": "npm --prefix server run dev",

@@ -47,6 +47,51 @@ Every lead shows four evidence rows (Photo, Description, Time, Place), a band (S
 3. Gemini replies as JSON; only report ids the backend itself returned are shown. User text is wrapped as untrusted input.
 4. If Gemini is unavailable or replies badly, the guide answer and search results are returned directly. Input length, turn count and rate (10/min) are limited; message content is never logged.
 
+## PS 01 requirement coverage
+
+| PS 01 asks for | Where TRACE does it |
+| --- | --- |
+| Match lost and found items using images, descriptions, timestamps and locations | Intake agent (Gemini vision) extracts attributes from the photo and text; `server/src/domain/prefilter.ts` filters by category, time window and place/area; `server/src/domain/scoring.ts` and the Gemini Matcher agent rank and explain each lead with evidence and uncertainty |
+| Autonomous matching | Every new report triggers the Matcher automatically; both owner and finder are notified of a possible match |
+| Verify ownership through questions | Category-specific private questions (`server/src/domain/verification.ts`) answered by the finder in advance; the Verifier agent compares answers; uncertain cases go to the finder for manual review, never auto-reject |
+| Notify users | In-app notifications for matches, claims, more-info requests, decisions, handovers and recovery |
+| Facilitate recovery | Agreed handover point (staffed desk or public meeting point), one-time hashed recovery code / QR, both-sides confirmation before "Recovered" |
+| Agentic / multi-agent workflow | Intake → Matcher → Verifier → Coordinator agents, with an audit trail of agent events per report |
+| Beyond one campus | Configurable places: campus, public venue and event, each with its own areas and handoff points (`server/src/domain/zones.ts`) |
+
+## Google services used
+
+- **Gemini API** (`@google/genai`, server-side only): image + text intake, match explanation, answer verification and the grounded help assistant, all with structured JSON output and a deterministic fallback.
+- **Cloud Firestore** (Firebase Admin SDK): persistent store for reports, matches, verifications, handovers, notifications and agent events.
+- **Firebase Authentication**: email/password accounts; the API verifies Firebase ID tokens with the Admin SDK on every write.
+- **Google Fonts**: Instrument Serif, Inter and JetBrains Mono.
+
+## Security
+
+- Secrets (Gemini key, Firebase service account, session secret) live only in backend environment variables; nothing secret ships to the browser.
+- Authorization is enforced on the server for every report, match, handover and code route; public responses strip owner ids, exact locations, private answers and finder notes.
+- Recovery codes are stored only as an HMAC hash, expire, are single use and lock after 5 attempts.
+- Helmet security headers, strict CORS allow-list, Zod validation on every input, JSON body limit and per-route rate limits.
+- The help assistant only sees public-safe report cards and treats user text as untrusted (prompt-injection tests included).
+
+## Efficiency
+
+- Two-stage matching: a cheap deterministic pre-filter narrows candidates before any Gemini call.
+- Images are resized client-side before upload; gzip compression on API responses; immutable caching for hashed web assets.
+- Firebase, QR and GSAP code are lazy-loaded so the first page stays small.
+
+## Accessibility
+
+- Semantic landmarks, skip link, labelled form controls, visible focus styles and live regions for async status.
+- Respects `prefers-reduced-motion`; colour contrast checked with axe-core on every main page (zero violations locally).
+- Fully keyboard operable, including the help chat and the recovery-code flow.
+
+## Testing
+
+- 55 server tests (Vitest + Supertest): scoring, pre-filter, verification safety, full API journeys, cross-account authorization, privacy assertions, recovery-code expiry / reuse / lockout, rate limits and assistant grounding.
+- 22 web tests (Vitest + Testing Library): evidence UI, auth forms, report actions and help chat.
+- GitHub Actions CI runs typecheck, tests, lint and build on every push.
+
 ## Stack
 
 - **Web** (`web/`): React + TypeScript + Vite, React Router, GSAP (lazy-loaded, reduced-motion aware), Lucide icons, Google Fonts. Deployed on **Vercel**.
@@ -69,7 +114,7 @@ npm run dev:web                      # http://localhost:5173 (proxies /api)
 npm run check   # typecheck server + web, then all tests
 ```
 
-Server tests cover scoring, the pre-filter, verification safety rules, a full API journey with privacy assertions, Firebase token verification (with an injected verifier), cross-account authorization, demo/real separation, public-safe search, and the assistant's grounding, injection handling and fallback. Web tests cover the evidence UI, sign-up/sign-in validation and errors, safe redirects, and the help chat.
+Server tests (55) cover scoring, the pre-filter, verification safety rules, a full API journey with privacy assertions, Firebase token verification (with an injected verifier), cross-account authorization, demo/real separation, public-safe search, and the assistant's grounding, injection handling and fallback. Web tests (22) cover the evidence UI, sign-up/sign-in validation and errors, safe redirects, and the help chat.
 
 ## Deploy
 
