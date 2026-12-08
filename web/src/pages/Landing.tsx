@@ -1,3 +1,4 @@
+import { PLACE_TYPE_LABEL } from '../lib/place';
 import { ArrowRight, Eye, FileSearch, Handshake, Lock, PlayCircle, ShieldCheck, UserCheck } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -9,7 +10,7 @@ import { useApp } from '../lib/app-context';
 import { useAsync } from '../lib/useAsync';
 
 export function Landing() {
-  const { switchPersona, toast } = useApp();
+  const { switchPersona, toast, meta } = useApp();
   const navigate = useNavigate();
   const [starting, setStarting] = useState(false);
   const recent = useAsync(() => api.reports({ type: 'found' }), []);
@@ -57,7 +58,7 @@ export function Landing() {
             {[
               { n: '01', icon: <FileSearch size={22} aria-hidden="true" />, t: 'Report it', d: 'Add a photo, what it looks like, roughly when and where. The Intake agent reads the details for you.' },
               { n: '02', icon: <Eye size={22} aria-hidden="true" />, t: 'TRACE investigates', d: 'The Matcher filters by category, time and place, then compares photos and descriptions. Every lead shows its evidence.' },
-              { n: '03', icon: <Handshake size={22} aria-hidden="true" />, t: 'Verify and recover', d: 'The owner answers private questions. The finder decides, you agree a public handover point, and both confirm.' },
+              { n: '03', icon: <Handshake size={22} aria-hidden="true" />, t: 'Verify and recover', d: 'The owner answers private questions and the finder decides. You both agree a safe handover point, the owner shows a one-time code, and the item is marked recovered.' },
             ].map((s) => (
               <li key={s.n} className="card step-card">
                 <span className="num">{s.n}</span>
@@ -67,6 +68,29 @@ export function Landing() {
               </li>
             ))}
           </ol>
+        </div>
+      </section>
+
+      <section className="section" aria-labelledby="where">
+        <div className="container">
+          <div className="section-head">
+            <span className="label accent">Works where people lose things</span>
+            <h2 id="where" className="display-l">Campuses, public spaces and events.</h2>
+          </div>
+          <ul className="places-grid">
+            {(meta?.places ?? []).map((p) => {
+              const desk = p.handoffPoints.find((h) => h.kind === 'desk' && h.staffed);
+              return (
+                <li key={p.id} className="card card-pad place-card">
+                  <span className="label quiet">{PLACE_TYPE_LABEL[p.type]}{p.dates ? ` · ${p.dates}` : ''}</span>
+                  <h3 className="h3">{p.name.replace(/ \(demo[^)]*\)/, '')}</h3>
+                  <p className="body-sm muted">{p.areas.length} areas · {desk ? `handover at ${desk.name.replace(/ \(.*\)/, '')}` : 'no staffed desk, so busy public meeting points only'}</p>
+                  <Link to={`/discover?place=${p.id}`} className="row body-sm" style={{ gap: 6 }}>Browse reports <ArrowRight size={14} aria-hidden="true" /></Link>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="body-sm quiet" style={{ marginTop: 16 }}>These demo places are fictional. Each place sets its own areas and trusted handover points.</p>
         </div>
       </section>
 

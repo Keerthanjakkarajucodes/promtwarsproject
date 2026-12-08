@@ -437,3 +437,9 @@ h1, h2, h3, h4, p { margin: 0; }
 .code-text { font: 600 28px/1.2 var(--font-mono); letter-spacing: 0.12em; color: var(--text-primary); margin: 0; }
 .code-qr { border-radius: 8px; background: #fff; padding: 6px; }
 .radio-card { align-items: flex-start; }
+
+/* Places on the landing page */
+.places-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-5); grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.place-card { display: grid; gap: 8px; align-content: start; }
+.place-card .h3 { margin: 0; }
+.place-card p { margin: 0; }
