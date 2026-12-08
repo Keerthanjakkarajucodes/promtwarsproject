@@ -1,3 +1,4 @@
+import express from 'express';
 import { createApp } from './app.js';
 import { aiEnabled, config } from './config.js';
 import { seedIfEmpty } from './seed.js';
@@ -8,11 +9,34 @@ if (config.isProd && !process.env.SESSION_SECRET) {
 }
 
 const store = createStore();
-const { app, service } = createApp(store);
+const { app: apiApp, service } = createApp(store);
 
-app.listen(config.port, () => {
-  console.log(`[trace] API on :${config.port} · store=${store.kind} · ai=${aiEnabled() ? 'on' : 'off (rule fallback)'}`);
-  seedIfEmpty(store, service)
-    .then((seeded) => seeded && console.log('[trace] demo data seeded'))
-    .catch((err) => console.error('[trace] seeding failed', err instanceof Error ? err.message : err));
+let seedPromise: Promise<void> | null = null;
+const ensureSeeded = () => {
+  if (!seedPromise) {
+    seedPromise = seedIfEmpty(store, service)
+      .then((seeded) => {
+        if (seeded) console.log('[trace] demo data seeded');
+      })
+      .catch((err) => {
+        console.error('[trace] seeding failed', err instanceof Error ? err.message : err);
+      });
+  }
+  return seedPromise;
+};
+
+const app = express();
+app.set('trust proxy', 1);
+app.use((_req, _res, next) => {
+  void ensureSeeded().then(() => next(), next);
 });
+app.use(apiApp);
+
+if (!process.env.VERCEL) {
+  app.listen(config.port, () => {
+    console.log(`[trace] API on :${config.port} · store=${store.kind} · ai=${aiEnabled() ? 'on' : 'off (rule fallback)'}`);
+    void ensureSeeded();
+  });
+}
+
+export default app;
